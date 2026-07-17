@@ -103,3 +103,11 @@ intents:
       - ปิดเครื่อง
       - ปิดมอนิเตอร์
       - ปิดจอมอนิเตอร์
+      - เพาเวอร์ออฟ
+      # Short single-token synonyms: automatically gated by the matcher
+      # (never exact-match; whole-input fuzzy at threshold+10 only), so
+      # saying the bare word alone works but it can never hijack a longer
+      # utterance. Safe for a confirm:true action — the app still asks.
+      - ออฟ
+      # NOTE: quote YAML-reserved words (off/on/yes/no) or they parse as booleans
+      - "off"

@@ -53,6 +53,11 @@ CASES = [
     ("ปิดออกซิเจน", "TOGGLE_O2S"),
     ("ปิดเครื่อง", "POWER_OFF"),
     ("ปิดมอนิเตอร์", "POWER_OFF"),
+    ("เพาเวอร์ออฟ", "POWER_OFF"),
+    # --- gated single-token synonyms: whole-input only ------------------------
+    ("ออฟ", "POWER_OFF"),
+    ("off", "POWER_OFF"),
+    ("Off ครับ", "POWER_OFF"),
     # --- bare "วัดความดัน" deliberately maps to Adult (device default mode) --
     ("วัดความดัน", "START_BP_ADULT"),
     ("เริ่มวัดความดัน", "START_BP_ADULT"),
@@ -94,6 +99,8 @@ CASES = [
     ("วันนี้อากาศดีมาก", UNKNOWN_INTENT),
     ("ขอข้าวผัดหนึ่งจาน", UNKNOWN_INTENT),
     ("วัด", UNKNOWN_INTENT),  # short fragment must not partial-match a phrase
+    ("ปิด", UNKNOWN_INTENT),  # broad word: too ambiguous (ปิดอะไร?) — gated out
+    ("เปิดออฟฟิศ", UNKNOWN_INTENT),  # gated "ออฟ" must not hijack a longer utterance
     ("", UNKNOWN_INTENT),
     ("ครับ", UNKNOWN_INTENT),  # particles only -> empty after stripping
 ]
