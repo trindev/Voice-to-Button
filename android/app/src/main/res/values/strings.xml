@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Voice Monitor</string>
+
+    <!-- Voice layer branding — override these per project without touching
+         Kotlin code (e.g. the mic button label under the glyph). -->
+    <string name="voice_button_label">Voice</string>
+    <string name="voice_hint_idle">กดค้างเพื่อพูด</string>
+    <string name="voice_hint_recording">กำลังฟัง…</string>
+    <string name="voice_hint_sending">กำลังส่ง…</string>
 </resources>
