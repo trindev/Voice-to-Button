@@ -6,9 +6,12 @@ tests never pay the import/model cost.
 from __future__ import annotations
 
 import io
+import logging
 import threading
 
 from .base import SttEngine, TranscriptResult
+
+logger = logging.getLogger("voice_api.stt")
 
 # Decode params fixed by the decision record.
 LANGUAGE = "th"
@@ -19,6 +22,20 @@ INITIAL_PROMPT = (
     "วัดความดันผู้ใหญ่ ผู้ใหญ่ตัวใหญ่ วัยรุ่น ทารก ขนาดคัฟ "
     "เปิดอีเคจี ปิดอีเคจี อาร์อาร์ โอทูเอส ปิดเครื่อง"
 )
+
+# Anti-hallucination segment gate (never-guess-press).
+#
+# On noisy/garbled audio whisper hallucinates text — and because
+# INITIAL_PROMPT contains the command phrases, it hallucinates *commands*
+# (observed live 2026-07-17: garbled speech -> "โอทูเอส ปิดเครื่อง" ->
+# POWER_OFF confidence 1.0). A wrong transcript is far more dangerous than
+# a dropped one, so segments the model itself flags as unreliable are
+# discarded (classic Whisper heuristic: probably-no-speech AND low mean
+# token logprob), and consecutive duplicate segments (a common
+# hallucination loop signature, e.g. "วัดความดันทารุ วัดความดันทารุ") are
+# collapsed to one.
+NO_SPEECH_PROB_MAX = 0.6
+AVG_LOGPROB_MIN = -1.0
 
 
 class WhisperEngine(SttEngine):
@@ -58,5 +75,35 @@ class WhisperEngine(SttEngine):
             condition_on_previous_text=CONDITION_ON_PREVIOUS_TEXT,
             initial_prompt=INITIAL_PROMPT,
         )
-        text = "".join(segment.text for segment in segments).strip()
-        return TranscriptResult(text=text, language=LANGUAGE)
+        return TranscriptResult(
+            text=filter_segments(segments), language=LANGUAGE
+        )
+
+
+def filter_segments(segments) -> str:
+    """Join whisper segments while dropping likely hallucinations.
+
+    Each segment needs .text, .no_speech_prob and .avg_logprob (duck-typed
+    so unit tests do not require faster_whisper).
+    """
+    kept: list[str] = []
+    for segment in segments:
+        if (
+            segment.no_speech_prob > NO_SPEECH_PROB_MAX
+            and segment.avg_logprob < AVG_LOGPROB_MIN
+        ):
+            logger.info(
+                "dropped unreliable segment %r (no_speech_prob=%.2f, "
+                "avg_logprob=%.2f)",
+                segment.text,
+                segment.no_speech_prob,
+                segment.avg_logprob,
+            )
+            continue
+        text = segment.text.strip()
+        if text and kept and kept[-1] == text:
+            logger.info("collapsed repeated segment %r", text)
+            continue
+        if text:
+            kept.append(text)
+    return " ".join(kept)

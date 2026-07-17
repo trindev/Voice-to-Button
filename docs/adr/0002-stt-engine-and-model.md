@@ -26,3 +26,16 @@ Accepted — 2026-07-17 (model เลือก final ด้วย benchmark gate
 - (−) Accuracy คำสั่งไทยยังไม่ยืนยันจนกว่า `make eval` ≥85% (gate Sprint 2); ตกเกณฑ์ → สลับ Thonburian/medium
 - (−) โหลด model ครั้งแรกช้า → healthz `warm` flag + start_period 120s; volume ทำให้ครั้งถัดไปเร็ว
 - (−) ต้อง maintain conversion script สำหรับ Thonburian (HF → CT2)
+
+## Addendum 2026-07-17 — anti-hallucination segment gate
+
+จากการทดสอบเสียงจริงผ่านไมค์: เสียงคุณภาพต่ำ/ขยะทำให้ whisper **หลอนเป็นคำสั่งจริง**
+(เพราะ initial_prompt ใส่วลีคำสั่งไว้ — เจอ live: เสียงเพี้ยน → "โอทูเอส ปิดเครื่อง" → POWER_OFF conf 1.0)
+จึงเพิ่ม gate ใน `whisper_engine.filter_segments()`:
+
+- ทิ้ง segment ที่ `no_speech_prob > 0.6` **และ** `avg_logprob < -1.0` (heuristic มาตรฐานของ Whisper)
+- ยุบ segment ที่ซ้ำติดกัน (ลายเซ็น hallucination loop เช่น "วัดความดันทารุ วัดความดันทารุ")
+- ทุกการทิ้ง/ยุบ log ไว้ (`voice_api.stt`) เพื่อดูผลจูนใน Sprint 2
+
+transcript ที่ว่างหลัง gate → intent UNKNOWN ตาม never-guess-press (ทิ้งดีกว่ากดผิด)
+ค่า threshold ต้องทวนอีกครั้งกับ eval corpus ใน Sprint 2 พร้อมพิจารณาลดวลีคำสั่งใน initial_prompt
