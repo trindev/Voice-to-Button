@@ -14,7 +14,7 @@ Agent ทุกตัวต้องอ่านไฟล์นี้ก่อ�
 - เอกสารสำหรับคน (docs/, README, รายงาน) = **ภาษาไทย** (ศัพท์เทคนิคทับศัพท์อังกฤษได้)
 - โค้ด / comment / commit message = **ภาษาอังกฤษ**
 
-## คำสั่งที่ใช้บ่อย (Makefile ที่ root)
+## คำสั่งที่ใช้บ่อย (รันจาก root ของ repo)
 
 | คำสั่ง | ทำอะไร |
 |---|---|
@@ -26,6 +26,8 @@ Agent ทุกตัวต้องอ่านไฟล์นี้ก่อ�
 | `make bench` | วัด latency ต่อ fixture |
 | `make eval` | วัด intent accuracy ต่อ corpus (Sprint 2) |
 | `make demo` | go/no-go ก่อนขึ้นเวที: up + healthz + golden smoke |
+| `scripts/mic-test.sh [วินาที]` | อัดเสียงจากไมค์ Mac แล้วยิงเข้า `/v1/command` (ต้อง `brew install sox`) |
+| `cd android && ./gradlew assembleDebug` | build APK debug แบบ headless (ต้อง JDK 17 + Android SDK + `android/local.properties`) |
 
 ## เอกสารหลัก (source of truth)
 
@@ -33,6 +35,7 @@ Agent ทุกตัวต้องอ่านไฟล์นี้ก่อ�
 - `docs/project-plan.md` — timeline 4 sprint, gate ของแต่ละ sprint, ความเสี่ยง
 - `docs/api-contract.md` — **API contract v1 คือ source of truth** ของทุกฝ่าย
 - `docs/git-workflow.md` — git workflow ฉบับเต็ม (มีอยู่แล้ว ห้ามเขียนทับ)
+- `docs/user-manual.html` — คู่มือผู้ใช้ภาษาไทย (มี screenshot + หมวด config)
 
 ## Git workflow (ย่อ — ฉบับเต็มดู docs/git-workflow.md)
 
@@ -50,7 +53,7 @@ Agent ทุกตัวต้องอ่านไฟล์นี้ก่อ�
 
 ## หลักการ never-guess-press
 
-ถ้า confidence ต่ำกว่า threshold ต้องตอบ `intent=UNKNOWN` + `action={"type":"NONE","target":null}` และแอพแจ้ง "ไม่เข้าใจคำสั่ง" — **ห้ามเดามั่วแล้วกดผิดปุ่มเด็ดขาด** กดผิดแย่กว่าไม่กด ทุกการเปลี่ยน matcher/threshold/phrases ต้องคำนึงถึงหลักนี้ก่อน (รวมกติกา single-token gating: คำโดดพยางค์เดียว/คำกว้าง ห้ามเป็น exact phrase)
+ถ้า confidence ต่ำกว่า threshold ต้องตอบ `intent=UNKNOWN` + `action={"type":"NONE","target":null}` และแอพแจ้ง "ไม่เข้าใจคำสั่ง" — **ห้ามเดามั่วแล้วกดผิดปุ่มเด็ดขาด** กดผิดแย่กว่าไม่กด ทุกการเปลี่ยน matcher/threshold/phrases ต้องคำนึงถึงหลักนี้ก่อน (รวมกติกา single-token gating: คำโดดพยางค์เดียว/คำกว้าง ห้ามเป็น exact phrase; extendable-stem guard: phrase ที่เป็น prefix ของ phrase ยาวกว่าใน intent อื่น ถ้า input มี residue ไม่รู้จักต่อท้าย → `UNKNOWN` ดู ADR-0003; และ STT segment gate: ทิ้ง segment ที่เข้าข่าย hallucination ก่อนถึง matcher ดู ADR-0002 addendum)
 
 กติกา safety เพิ่มเติม (บริบทการแพทย์ — ดู ADR-0004):
 - phrase กำกวมทางการแพทย์ เช่น "วัดความดันเด็ก" (Teen หรือ Infant? แรงบีบ cuff ต่างกัน) **ห้าม**ใส่ใน `intents.yaml` — ต้องตกเป็น `UNKNOWN` ให้แอพถามผู้ใช้ระบุ

@@ -46,11 +46,16 @@ make up-stub
 # 2. รัน smoke test — เช็ค healthz, /v1/command/text, /v1/command
 make smoke
 
-# 3. ต่อมือถือ — ต้องมีแอพ Android จาก Sprint 1 ติดตั้งก่อน (ดู android/README.md)
-#    เลือก network path ใดก็ได้ (รายละเอียดใน docs/android-app-spec.md):
+# 3. build + ติดตั้งแอพ Android จากโค้ดใน repo (ต้อง JDK 17 + Android SDK — ดู android/README.md)
+cd android && ./gradlew installDebug
+
+# 4. ต่อมือถือ/emulator — เลือก network path ใดก็ได้ (รายละเอียดใน docs/android-app-spec.md):
 #    (1) Wi-Fi วงเดียวกัน → ตั้ง Base URL ในแอพเป็น http://<IP ของ Mac>:8000
 #    (2) USB → adb reverse tcp:8000 tcp:8000 → Base URL = http://127.0.0.1:8000
 #    (3) emulator → Base URL = http://10.0.2.2:8000
+
+# 5. (ทางเลือก) ทดสอบเสียงจริงจากไมค์ Mac โดยไม่ต้องใช้มือถือ (ต้อง brew install sox)
+scripts/mic-test.sh
 ```
 
 โหมด STT จริงใช้ `make up` (โหลดโมเดล whisper ครั้งแรกใช้เวลา — รอ `warm: true` จาก `GET /v1/healthz`).
@@ -83,8 +88,8 @@ make smoke
 │   │   └── intent/         # IntentMatcher (rule-based + fuzzy)
 │   ├── intents.yaml        # command registry (bind-mount, hot-reload)
 │   └── tests/              # pytest: intent matcher + API (stub mode)
-├── scripts/                # smoke.sh, make_fixture.py, convert_model.py
-├── android/                # แอพ Android (Kotlin + Compose) — Sprint 1
+├── scripts/                # smoke.sh, mic-test.sh, make_fixture.py, convert_model.py
+├── android/                # แอพ Android (Kotlin + Compose) — โปรเจคเต็ม build ได้ด้วย Gradle CLI
 │   └── README.md           # วิธี setup + build
 └── docs/                   # เอกสารทั้งหมด
 ```
@@ -95,11 +100,13 @@ make smoke
 - [docs/adr/0004-target-app-patient-monitor.md](docs/adr/0004-target-app-patient-monitor.md) — target app = Patient Monitor, ชุดคำสั่ง 9 intents, กติกา safety
 - [docs/git-workflow.md](docs/git-workflow.md) — กติกา git: trunk-based + PR, Conventional Commits, squash merge
 - [docs/android-ui-ref/](docs/android-ui-ref/) — ภาพอ้างอิง UI จากอุปกรณ์จริง (หน้าจอ Patient Monitor)
+- [docs/user-manual.html](docs/user-manual.html) — คู่มือผู้ใช้ (ไทย, มี screenshot + หมวด config)
+- [docs/status/2026-07-17-next-team-plan.md](docs/status/2026-07-17-next-team-plan.md) — แผนงานทีมถัดไป
 - [android/README.md](android/README.md) — setup เครื่อง dev สำหรับ build แอพ
 
 ## สถานะโปรเจค
 
-**Sprint 0 — scaffold เสร็จแล้ว.** เริ่ม Sprint 1 (walking skeleton E2E) วันจันทร์ที่ **20 ก.ค. 2026**, Demo Day วันศุกร์ที่ **14 ส.ค. 2026**.
+**Sprint 0 เสร็จแล้ว และงานหลักของ Sprint 1 (แอพ Android + APK + E2E บน emulator กับ whisper จริง) เสร็จก่อนกำหนดตั้งแต่ 17 ก.ค. 2026.** เหลือ E2E บนอุปกรณ์จริงครบ 3 network paths เป็น gate G1. แผนงานทีมถัดไปดู [docs/status/2026-07-17-next-team-plan.md](docs/status/2026-07-17-next-team-plan.md). Demo Day วันศุกร์ที่ **14 ส.ค. 2026**.
 
 | Sprint | ช่วง | เป้าหมาย |
 |---|---|---|

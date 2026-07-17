@@ -1,52 +1,85 @@
-# Android app — Voice-to-Button
+# Android app — Voice Monitor
 
-แอพ Android (Kotlin 2.x + Jetpack Compose, single activity, minSdk 26 / targetSdk 35) ที่อัดเสียงแบบ push-to-talk ส่งไป `voice-api` แล้วกดปุ่มบนหน้าจอตาม action ที่ backend ตอบกลับ. สเปคฉบับเต็มอยู่ที่ [../docs/android-app-spec.md](../docs/android-app-spec.md) — เอกสารนี้ว่าด้วย environment setup และขั้นตอน scaffold เท่านั้น.
+แอพ Android ของโปรเจค Voice-to-Button (Kotlin 2.1 + Jetpack Compose, single activity, `minSdk 26` / `targetSdk 35`, package `com.trindev.voicemonitor`) ตัวแอพเป็น **mock UI ของ Patient Vital Signs Monitor** (9 ปุ่มตาม ADR-0004) ซ้อนด้วย **voice layer**: กดปุ่มไมค์ค้างเพื่ออัดเสียง (push-to-talk) → ส่ง WAV ไป backend `voice-api` (`POST /v1/command`) → รับ intent/action กลับมาแล้ว `CommandDispatcher` กดปุ่มบนจอให้จริง ตามหลัก never-guess-press (`UNKNOWN` = ไม่กดอะไร, `POWER_OFF` ต้องมี confirmation dialog เสมอ)
 
-## Prerequisites
+- สเปคฉบับเต็ม: [../docs/android-app-spec.md](../docs/android-app-spec.md)
+- คู่มือผู้ใช้ (ไทย มี screenshot + วิธี config): [../docs/user-manual.html](../docs/user-manual.html)
+- API contract: [../docs/api-contract.md](../docs/api-contract.md)
 
-| อะไร | สถานะบนเครื่อง dev | หมายเหตุ |
+## Prerequisites (build แบบ headless — ไม่ต้องใช้ Android Studio)
+
+ต้องมี 2 อย่าง:
+
+1. **JDK 17**
+2. **Android SDK** (platform 35 + build-tools + platform-tools/`adb`)
+
+บนเครื่อง dev เดิมติดตั้งผ่าน brew ไว้แล้ว:
+
+```bash
+brew install openjdk@17 android-commandlinetools
+# SDK อยู่ที่ /opt/homebrew/share/android-commandlinetools
+```
+
+จากนั้นบอกตำแหน่ง SDK ให้ Gradle รู้ **อย่างใดอย่างหนึ่ง** (ไฟล์ `android/local.properties` เป็น untracked — clone ใหม่ต้องสร้างเอง ไม่งั้น `./gradlew` fail ด้วย "SDK location not found"):
+
+```bash
+# วิธีที่ 1: สร้าง android/local.properties
+echo 'sdk.dir=/opt/homebrew/share/android-commandlinetools' > local.properties
+
+# วิธีที่ 2: export env var แทน
+export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
+```
+
+(อุปกรณ์จริง/emulator: งานติดตั้งและเปิด USB debugging เป็นของ human tech lead ตามข้อจำกัดใน CLAUDE.md)
+
+## Build / Test / Install
+
+รันจากโฟลเดอร์ `android/`:
+
+```bash
+./gradlew assembleDebug       # build APK
+./gradlew testDebugUnitTest   # unit tests (29 เคส: dispatch/net/voice)
+./gradlew installDebug        # build + install ลงอุปกรณ์/emulator ที่ต่ออยู่
+```
+
+ตำแหน่ง APK ที่ build ได้ (~9.7MB):
+
+```
+android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+ติดตั้ง APK ที่ build ไว้แล้วโดยไม่ build ใหม่:
+
+```bash
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+## เชื่อมแอพกับ backend (เลือก 1 ใน 3 ทาง)
+
+รายละเอียดเต็ม + วิธีแก้ปัญหาดู [../docs/user-manual.html](../docs/user-manual.html) หัวข้อ 2.3
+
+| ทาง | Base URL ในแอพ | ขั้นตอน |
 |---|---|---|
-| Android Studio (ตัวล่าสุด) | **ยังไม่มี — human ต้องติดตั้งวันแรกของ Sprint 1** | AI agent คลิก GUI installer ไม่ได้ |
-| JDK | ยังไม่มี — **ไม่ต้องติดตั้งเอง** | Android Studio bundle JDK มาให้ (JetBrains Runtime), Gradle จะใช้ตัวนั้น |
-| Android SDK + platform-tools | ติดตั้งผ่าน Android Studio SDK Manager | targetSdk 35 |
-| `adb` | **มีแล้ว** บนเครื่องนี้ | ใช้สำหรับ install/debug และ `adb reverse` |
-| อุปกรณ์ Android จริง (minSdk 26+) | human จัดหา + เปิด USB debugging | emulator ใช้แทนได้ระหว่าง dev |
+| **USB + adb reverse** (แนะนำ เสถียรสุด) | `http://127.0.0.1:8000` (ค่า default — ไม่ต้องแก้) | เสียบ USB แล้วรัน `adb reverse tcp:8000 tcp:8000` |
+| Wi-Fi วงเดียวกัน | `http://<IP-ของ-Mac>:8000` | หา IP ด้วย `ipconfig getifaddr en0` แล้วใส่ในหน้า Settings (⚙ มุมขวาบน) |
+| Emulator | `http://127.0.0.1:8000` ผ่าน adb reverse (หรือ `http://10.0.2.2:8000`) | ใช้ได้ทันที |
 
-## ขั้นตอน scaffold โปรเจค (Sprint 1)
+## ปรับข้อความปุ่มไมค์
 
-งานของ **human tech lead** (ครั้งเดียว):
+Label ใต้ปุ่มไมค์แยกไว้ใน `app/src/main/res/values/strings.xml` (`voice_button_label`, ค่า default `"Voice"`) — เปลี่ยน branding ต่อ project ได้โดยไม่แตะโค้ด Kotlin รวมถึงข้อความ hint (`voice_hint_idle` / `voice_hint_recording` / `voice_hint_sending`)
 
-1. ติดตั้ง Android Studio ตัวล่าสุด → เปิดครั้งแรกให้ wizard โหลด SDK, platform-tools, build-tools.
-2. New Project → **Empty Activity (Compose)** → ตั้งค่า:
-   - Name: `Voice-to-Button`, package: ตามที่ทีมตกลง (เช่น `com.trindev.voicetobutton`)
-   - Minimum SDK: **API 26**, Build configuration: Kotlin DSL (`build.gradle.kts`)
-   - Save location: โฟลเดอร์ `android/` ของ repo นี้ (ให้ไฟล์ Gradle อยู่ใต้ `android/` ตรงๆ)
-3. เปิด Settings ของอุปกรณ์จริง → Developer options → USB debugging → เสียบ USB → ยืนยัน `adb devices` เห็นเครื่อง.
-4. Build + run จาก Studio หนึ่งครั้งเพื่อยืนยันว่า toolchain ครบ — หลังจากนั้นไม่จำเป็นต้องเปิด Studio อีก.
+## โครงไฟล์ย่อ
 
-งานของ **fe agent** (หลัง scaffold):
-
-- เขียนโค้ดตามสเปคใน [../docs/android-app-spec.md](../docs/android-app-spec.md) — screen, PTT, OkHttp client, CommandDispatcher, permissions, networkSecurityConfig.
-- ทุก build/test หลังจากนี้ทำแบบ **headless ผ่าน Gradle CLI** — ไม่ต้องพึ่ง GUI.
-
-## Build ด้วย Gradle CLI (headless)
-
-รันจากโฟลเดอร์ `android/` (Gradle wrapper ถูกสร้างมากับ scaffold; ชี้ JDK ของ Studio ถ้า shell ยังไม่เห็น Java):
-
-```bash
-# macOS: JDK ที่ bundle มากับ Android Studio
-export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
-
-./gradlew assembleDebug          # build APK → app/build/outputs/apk/debug/app-debug.apk
-./gradlew installDebug           # build + install ลงอุปกรณ์/emulator ที่ต่ออยู่
-./gradlew testDebugUnitTest      # unit tests
-./gradlew lint                   # Android lint
 ```
+app/src/main/java/com/trindev/voicemonitor/
+├── MainActivity.kt
+├── ui/         # MonitorApp, MonitorScreen (mock monitor 9 ปุ่ม), VoiceOverlay, Dialogs, theme/
+├── net/        # VoiceApi (OkHttp multipart → /v1/command), Models (parse response ตาม contract)
+├── voice/      # PttRecorder (push-to-talk), WavCodec (PCM → WAV 16kHz mono)
+├── dispatch/   # CommandDispatcher (intent → กดปุ่ม, gate confirm ของ POWER_OFF)
+├── state/      # MonitorViewModel
+└── settings/   # SettingsStore (Base URL ฯลฯ)
 
-เชื่อมมือถือกับ backend ผ่าน USB (ทางสำรองหลักของ demo):
-
-```bash
-adb reverse tcp:8000 tcp:8000    # แล้วตั้ง Base URL ในแอพเป็น http://127.0.0.1:8000
+app/src/test/java/com/trindev/voicemonitor/   # unit tests 29 เคส
+app/src/main/res/xml/network_security_config.xml   # อนุญาต cleartext HTTP ไป backend dev
 ```
-
-Network paths ทั้ง 3 แบบ (Wi-Fi / USB reverse / emulator) อธิบายละเอียดในสเปค.

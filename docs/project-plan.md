@@ -58,11 +58,13 @@ gantt
 |-------|-----|-------------|
 | pm | ตั้ง project plan, scope rule, ตาราง status รายวัน, ประสาน gate วันศุกร์ | `docs/project-plan.md`, `docs/status/` เริ่มทำงาน |
 | sa | ยืนยัน API contract v1, โครง module seams (`app/stt/`, `app/intent/`), ADR สถาปัตยกรรม single-container | ADR + contract spec ที่ทุกฝ่าย sign-off |
-| be | Scaffold voice-api (FastAPI + Uvicorn, port 8000), `StubEngine`, `GET /v1/healthz`, `POST /v1/command`, `POST /v1/command/text`, docker-compose + Makefile (`up`, `up-stub`, `down`, `logs`, `build`, `test`, `smoke`), `scripts/smoke.sh` + `scripts/make_fixture.py` | `make up-stub` + `make smoke` ผ่าน |
-| fe | (หลัง human ติดตั้ง Android Studio วันแรก) scaffold Android app Kotlin + Compose, push-to-talk (AudioRecord 16kHz mono PCM16), ห่อ WAV client-side, POST multipart ด้วย OkHttp, **หน้า mock UI Patient Monitor** (คอลัมน์ปุ่ม Start BP x4 / Cuff Size / RR / EKG / O2S / OFF, waveform placeholder, ช่องค่า vital ว่าง — ตาม ADR-0004) + CommandDispatcher, Settings base URL | APK ที่อัด+ส่ง+กดปุ่มได้กับ stub |
-| qa | Review PR ทุกตัว, ตั้ง pytest baseline (intent matcher table + API tests ใน stub mode), เช็ค Definition of Done | Test suite รันผ่านใน container |
+| be | Scaffold voice-api (FastAPI + Uvicorn, port 8000), `StubEngine`, `GET /v1/healthz`, `POST /v1/command`, `POST /v1/command/text`, docker-compose + Makefile (`up`, `up-stub`, `down`, `logs`, `build`, `test`, `smoke`), `scripts/smoke.sh` + `scripts/make_fixture.py` ✅ เสร็จก่อนกำหนด 17 ก.ค. | `make up-stub` + `make smoke` ผ่าน |
+| fe | (หลัง human ติดตั้ง Android Studio วันแรก) scaffold Android app Kotlin + Compose, push-to-talk (AudioRecord 16kHz mono PCM16), ห่อ WAV client-side, POST multipart ด้วย OkHttp, **หน้า mock UI Patient Monitor** (คอลัมน์ปุ่ม Start BP x4 / Cuff Size / RR / EKG / O2S / OFF, waveform placeholder, ช่องค่า vital ว่าง — ตาม ADR-0004) + CommandDispatcher, Settings base URL ✅ เสร็จก่อนกำหนด 17 ก.ค. (PR #1 — E2E บน emulator กับ whisper จริงแล้ว) | APK ที่อัด+ส่ง+กดปุ่มได้กับ stub |
+| qa | Review PR ทุกตัว, ตั้ง pytest baseline (intent matcher table + API tests ใน stub mode) ✅ เสร็จก่อนกำหนด 17 ก.ค., เช็ค Definition of Done | Test suite รันผ่านใน container |
 | tester | ทดสอบ E2E บนมือถือจริง ทั้ง 3 network paths (Wi-Fi เดียวกัน / `adb reverse` / emulator 10.0.2.2) | รายงานผล walking skeleton บนอุปกรณ์จริง |
-| doc-writer | README (setup, `make` targets, medium ต้องการ RAM ~6GB), บันทึก API contract เป็นเอกสาร | README + `docs/api-contract.md` |
+| doc-writer | README (setup, `make` targets, medium ต้องการ RAM ~6GB), บันทึก API contract เป็นเอกสาร ✅ เสร็จก่อนกำหนด 17 ก.ค. | README + `docs/api-contract.md` |
+
+> **Re-scope (17 ก.ค. 2026):** งานพัฒนาของ Sprint 1 เสร็จก่อนกำหนดแล้วตั้งแต่ 17 ก.ค. (PR #1–#5 merge เข้า main) — โฟกัสที่เหลือของ Sprint 1 คือ **ทดสอบ E2E บนอุปกรณ์จริงให้ครบ 3 network paths** (แถว tester) เพื่อผ่าน Gate G1 วันศุกร์ 24 ก.ค.
 
 ### Sprint 2 (27–31 ก.ค.) — ของจริง
 
@@ -70,7 +72,7 @@ gantt
 |-------|-----|-------------|
 | pm | คุม eval gate ≥85%, ตัดสิน scope trade-off ถ้า accuracy ไม่ถึง, รายงาน stakeholder | Go/no-go report Gate G2 |
 | sa | Review implementation ให้ตรง seams, ADR การเลือก model (small vs medium vs Thonburian) จากผล bench | ADR model selection |
-| be | `WhisperEngine` (faster-whisper/CTranslate2 int8, CPU), `scripts/convert_model.py` (Thonburian → CT2), decode params ตามสเปค, intent engine เต็ม (PyThaiNLP normalize + strip particles + newmm + exact containment longest-match-wins + RapidFuzz hybrid ≥82/gated+10 + single-token gating), hot-reload `intents.yaml` ด้วย mtime check (ทน registry พัง), `make bench` + `make eval` | Whisper ทำงานจริง + eval pipeline |
+| be | `WhisperEngine` (faster-whisper/CTranslate2 int8, CPU) ✅ เสร็จก่อนกำหนด 17 ก.ค. (ทดสอบเสียงจริงแล้ว), `scripts/convert_model.py` (Thonburian → CT2), decode params ตามสเปค, intent engine เต็ม (PyThaiNLP normalize + strip particles + newmm + exact containment longest-match-wins + RapidFuzz hybrid ≥82/gated+10 + single-token gating) + hot-reload `intents.yaml` ด้วย mtime check (ทน registry พัง) ✅ เสร็จก่อนกำหนด 17 ก.ค., `make bench` + `make eval` | Whisper ทำงานจริง + eval pipeline |
 | fe | ขัดเกลา recording UX, แถบแสดง transcript/intent/confidence/latency, จัดการ error 400/503/timeout | แอพเชื่อม whisper จริงได้ |
 | qa | ขยาย unit tests ครอบ normalize/particle/fuzzy/UNKNOWN/single-token gating, review ผล eval, regression กับ stub ใน CI | Test coverage ครบตามสเปค |
 | tester | อัด corpus เสียงไทย **50 utterances หลายผู้พูด — ใช้วลีการแพทย์ของชุดคำสั่ง monitor** (วัดความดันแต่ละโหมด, คัฟ, อีเคจี, อาร์อาร์, โอทูเอส, ปิดเครื่อง + เคสกำกวม "วัดความดันเด็ก"), อัด golden WAV สำหรับ replay button, รัน `make bench` + `make eval` บนเครื่อง demo จริง | Corpus + ผล bench/eval |
@@ -120,7 +122,7 @@ gantt
 | R1 | Thai STT accuracy ต่ำ | Intent ผิด/UNKNOWN บ่อย demo ล้ม | Thonburian fine-tune + `initial_prompt` biasing + eval gate ≥85% ที่ Sprint 2 + fuzzy matcher ดูดซับ near-miss | be (technical), tester (วัดผล) |
 | R2 | Latency บน CPU สูง | ผู้ชมรอนาน ประสบการณ์แย่ | small int8 เป็น default (~1–1.5s STT), medium เป็น opt-in, `make bench` บนเครื่องจริง Sprint 2, target E2E p50 ≤2.5s | be |
 | R3 | Network มือถือ↔OrbStack ล่มวันเดโม่ | Demo สดพัง | ซ้อมครบ 3 paths, `adb reverse` เป็น first-class backup, health chip เตือนล่วงหน้า, backup ladder ถึงวิดีโอ | tester (ซ้อม), pm (ladder) |
-| R4 | Android env setup ช้า (เครื่อง dev ไม่มี JDK) | Sprint 1 fe เริ่มไม่ได้ | Human tech lead ติดตั้ง Android Studio + SDK + อุปกรณ์จริง **วันแรกของ Sprint 1 (จ. 20 ก.ค.)** จากนั้น build ทั้งหมด headless Gradle CLI | human tech lead |
+| R4 | ~~Android env setup ช้า (เครื่อง dev ไม่มี JDK)~~ **Resolved 2026-07-17** | Sprint 1 fe เริ่มไม่ได้ | ปิดแล้ว: toolchain ติดตั้งผ่าน brew เรียบร้อย (openjdk@17 + android-commandlinetools) — build headless ด้วย Gradle CLI ผ่านแล้ว (APK debug build ได้จริง) | human tech lead |
 | R5 | Scope creep | งาน MVP ไม่เสร็จทัน 14 ส.ค. | Walking-skeleton gate วันศุกร์แรก + scope rule (ข้อ 6) บังคับใช้ทุก request | pm |
 
 ---

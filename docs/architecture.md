@@ -103,11 +103,13 @@ sequenceDiagram
 | Web framework | **Python 3.11 + FastAPI + Uvicorn** (port 8000) | ecosystem ML เป็น Python อยู่แล้ว (faster-whisper, PyThaiNLP) — ภาษาเดียวจบ; FastAPI ให้ multipart, validation, JSON response ครบโดยเขียนน้อย; async ไม่จำเป็นแต่ไม่ขวาง |
 | STT | **faster-whisper (CTranslate2, int8) บน CPU** — default `small`, ทางเลือก Thonburian Thai fine-tune (`/models/thonburian-small-ct2`), `medium` = accuracy mode (RAM ~6GB) | CT2 int8 เร็วสุดบน CPU-only container; whisper.cpp เสีย Metal ใน container จึงไม่มีแต้มต่อ; Vosk ไม่มี model ไทย; cloud STT ขัด constraint → รายละเอียดใน [ADR-0002](adr/0002-stt-engine-and-model.md) |
 | StubEngine | ตอบ transcript คงที่ "วัดความดันผู้ใหญ่" | walking skeleton Sprint 1 + CI เร็วโดยไม่ต้องโหลด model; smoke test deterministic (คาด `START_BP_ADULT`) |
-| Intent | **rule-based: PyThaiNLP (normalize, newmm) + RapidFuzz hybrid** (`partial_ratio` เมื่อ input ยาวกว่า phrase, `ratio` เมื่อสั้นกว่า/เท่ากับ; ≥ 82, gated +10) + exact longest-match-wins | deterministic, debug ได้, latency ~ms, ตอบโจทย์ 9 intents; upgrade path ชัด → [ADR-0003](adr/0003-intent-matching.md) |
+| Intent | **rule-based: PyThaiNLP (normalize, newmm) + RapidFuzz hybrid** (`partial_ratio` เมื่อ input ยาวกว่า phrase, `ratio` เมื่อสั้นกว่า/เท่ากับ; ≥ 82, gated +10) + exact longest-match-wins + extendable-stem guard (phrase ที่เป็น prefix ของ phrase ยาวกว่าใน intent อื่น ถ้ามี residue ไม่รู้จักต่อท้าย → UNKNOWN) | deterministic, debug ได้, latency ~ms, ตอบโจทย์ 9 intents; upgrade path ชัด → [ADR-0003](adr/0003-intent-matching.md) |
 | Registry | **intents.yaml** bind-mount `:ro`, hot-reload ด้วย mtime check ต่อ request | ราคาถูกกว่า watchdog มาก; เป็นจุดขายในเดโม่ (เพิ่ม synonym สดๆ ใช้ได้ทันที) |
 | Model weights | named volume `models` → `/models`, `HF_HOME=/models` | โหลดครั้งเดียว survive `compose down`; ห้าม commit weights ลง git |
 
 Decode params (ค่าคงที่ในโค้ด): `language="th"`, `beam_size=1`, `vad_filter=True`, `condition_on_previous_text=False`, `initial_prompt="วัดความดันผู้ใหญ่ ผู้ใหญ่ตัวใหญ่ วัยรุ่น ทารก ขนาดคัฟ เปิดอีเคจี ปิดอีเคจี อาร์อาร์ โอทูเอส ปิดเครื่อง"` — beam_size=1 เอา latency, initial_prompt bias vocabulary เข้าหา domain การแพทย์
+
+หลัง decode มี **anti-hallucination segment gate** (`whisper_engine.filter_segments`): ทิ้ง segment ที่ `no_speech_prob > 0.6` และ `avg_logprob < -1.0` และยุบ segment ที่ซ้ำติดกัน ก่อนส่ง transcript เข้า matcher — กันเสียงเงียบ/noise กลายเป็นข้อความหลอนแล้วไปกดปุ่มผิด (ADR-0002 addendum)
 
 Env vars: `STT_ENGINE=whisper|stub`, `WHISPER_MODEL=small|<path>|medium`
 
@@ -156,7 +158,7 @@ backend/
 ├── intents.yaml
 └── tests/                 # matcher table tests + API TestClient (stub mode)
 scripts/                   # (root) convert_model.py, make_fixture.py, smoke.sh,
-                           # fixtures/, corpus/
+                           # mic-test.sh, fixtures/, corpus/ (Sprint 2)
 ```
 
 **Seam design:** สอง interface — `SttEngine.transcribe(wav_bytes) -> TranscriptResult` และ `IntentMatcher.match(text) -> MatchResult` — คือเส้นแบ่ง service ในอนาคต ทุกอย่างที่ route รู้จักคือ 2 method นี้เท่านั้น:
@@ -205,7 +207,7 @@ Backup ladder วันเดโม่: replay button → adb reverse → วิ
 
 MVP ตั้งใจเริ่มที่ขั้น 1 และวาง seam ให้ขั้น 2–3 เป็น drop-in (รายละเอียดการตัดสินใจ → [ADR-0003](adr/0003-intent-matching.md)):
 
-1. **Rule-based + fuzzy hybrid (ตอนนี้)** — normalize + strip particles + newmm tokenize → exact phrase containment (longest-match-wins ข้าม intent) → RapidFuzz hybrid (`partial_ratio` เมื่อ input ยาวกว่า phrase, `ratio` เมื่อสั้นกว่า/เท่ากับ) ≥ 82 (gated +10) → UNKNOWN. Deterministic, ~ms, test เป็นตารางได้, พอสำหรับ 9 intents ที่ phrase space ยังเล็ก
+1. **Rule-based + fuzzy hybrid (ตอนนี้)** — normalize + strip particles + newmm tokenize → exact phrase containment (longest-match-wins ข้าม intent) → RapidFuzz hybrid (`partial_ratio` เมื่อ input ยาวกว่า phrase, `ratio` เมื่อสั้นกว่า/เท่ากับ) ≥ 82 (gated +10) → UNKNOWN. มี **extendable-stem guard** (ADR-0003) ค้ำ: phrase ที่เป็น prefix ของ phrase ยาวกว่าใน intent อื่น (เช่น `วัดความดัน`) ถ้า input มี residue ไม่รู้จักต่อท้าย → UNKNOWN, ถ่ายทอดถึง phrase ที่ลงท้ายด้วย stem, fuzzy ใช้ whole-input `ratio` ที่ threshold+10. Deterministic, ~ms, test เป็นตารางได้, พอสำหรับ 9 intents ที่ phrase space ยังเล็ก
 2. **Embedding similarity (ถัดไป)** — encode phrases ใน registry ด้วย multilingual sentence embedding (เช่น model ตระกูล multilingual-MiniLM) → cosine similarity + threshold เดิม ในฐานะ implementation ใหม่ของ `IntentMatcher.match()` เดียวกัน; registry ยังเป็น intents.yaml เดิม (phrases กลายเป็น anchor examples) — ใช้เมื่อ intents โตจนเขียน synonym มือไม่ไหว หรือต้องการ paraphrase ที่ fuzzy string จับไม่ได้
 3. **LLM NLU (roadmap)** — LLM ตีความ utterance เทียบ intent list + คืน structured output; รองรับ compound/contextual commands ("เปิดอีเคจีแล้ววัดความดันผู้ใหญ่") — ต้องแก้โจทย์ latency/cost/on-prem ก่อน
 
