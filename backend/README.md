@@ -21,7 +21,7 @@ flowchart LR
 ```sh
 make up        # ของจริง: STT_ENGINE=whisper (ครั้งแรกจะดาวน์โหลดโมเดลลง volume `models` — รอ warm=true)
 make up-stub   # walking skeleton / CI: STT ตอบ "วัดความดันผู้ใหญ่" เสมอ, warm ทันที
-make logs      # ดู log
+make logs      # ดู log — มี per-command INFO log (logger voice_api.command) โชว์ transcript/intent/confidence ต่อ request
 make test      # pytest ใน container (stub mode — เร็ว ไม่โหลดโมเดล)
 make smoke     # smoke test end-to-end กับ backend ที่รันอยู่
 make bench     # วัด latency ต่อ fixture (Sprint 2 ใช้ตัดสิน model)
@@ -31,6 +31,9 @@ make down      # ปิด
 ```
 
 เช็คสถานะเร็วๆ: `curl http://localhost:8000/v1/healthz`
+
+ทดสอบด้วยเสียงจริงโดยไม่ต้องใช้แอพ Android: `scripts/mic-test.sh [วินาที]` — อัดเสียงจากไมค์ Mac
+แล้วยิงเข้า `POST /v1/command` ของ backend ที่รันอยู่ (ต้อง `brew install sox` ก่อน — ดู `scripts/README.md`)
 
 ## Environment variables
 
@@ -44,6 +47,10 @@ make down      # ปิด
 Decode params ของ whisper เป็นค่าคงที่ในโค้ด (`app/stt/whisper_engine.py`):
 `language="th"`, `beam_size=1`, `vad_filter=True`, `condition_on_previous_text=False`,
 `initial_prompt="วัดความดันผู้ใหญ่ ผู้ใหญ่ตัวใหญ่ วัยรุ่น ทารก ขนาดคัฟ เปิดอีเคจี ปิดอีเคจี อาร์อาร์ โอทูเอส ปิดเครื่อง"`
+
+หลัง decode มี **anti-hallucination segment gate** (`whisper_engine.filter_segments`):
+ทิ้ง segment ที่ `no_speech_prob > 0.6` และ `avg_logprob < -1.0` และยุบ segment ที่ซ้ำติดกัน
+ก่อนส่ง transcript เข้า matcher — กันเสียงเงียบ/noise กลายเป็นข้อความหลอน (ดู ADR-0002 addendum)
 
 ## API (v1)
 
@@ -74,7 +81,8 @@ backend/
 │       └── matcher.py    # normalize → strip particles → newmm → exact → fuzzy → UNKNOWN
 └── tests/
     ├── test_intent.py    # ตารางเคส matcher
-    └── test_api.py       # TestClient ใน stub mode
+    ├── test_api.py       # TestClient ใน stub mode
+    └── test_stt_filter.py # เคสของ filter_segments (STT anti-hallucination gate)
 ```
 
 ## Intent matcher ทำงานอย่างไร
@@ -90,6 +98,11 @@ backend/
 **Single-token gating**: phrase ที่เป็น token เดี่ยวและสั้น (≤3 ตัวอักษร เช่น `ไฟ`)
 จะไม่ถูกใช้เป็น exact match และต้องผ่าน fuzzy threshold ที่สูงกว่า (threshold + 10)
 แบบเทียบทั้ง input — เพื่อรักษาหลัก never-guess-press
+
+**Extendable-stem guard** (ADR-0003): phrase ที่เป็น prefix ของ phrase ที่ยาวกว่าใน intent อื่น
+(เช่น `วัดความดัน` เป็น prefix ของ `วัดความดันผู้ใหญ่`) — ถ้า input มี residue ที่ระบบไม่รู้จัก
+ต่อท้าย stem → ตอบ `UNKNOWN` ทันที; กติกาถ่ายทอดถึง phrase ที่ลงท้ายด้วย stem นั้นด้วย
+และ fuzzy ของ phrase กลุ่มนี้ใช้ whole-input `ratio` ที่ threshold + 10 เช่นเดียวกับ single-token
 
 ## วิธีเพิ่ม intent / synonym
 
@@ -114,6 +127,10 @@ backend/
 กติกา: อย่าใส่คำโดดพยางค์เดียว/คำกว้าง (เช่น `วัด`, `ปิด`) เป็น phrase โดยหวังผล exact match —
 matcher จะ gate ให้เองถ้าเผลอใส่ แต่ทางที่ดีคือใช้วลีที่เจาะจงพอ, อย่าใส่ particle ในวลี
 (ระบบตัดออกจาก input อยู่แล้ว), แล้วเพิ่มเคสใน `tests/test_intent.py` + รัน `make test`
+
+ระวังด้วยว่า phrase ที่เป็น prefix ของ phrase ใน intent อื่น (เช่น `วัดความดัน` ซึ่งเป็น prefix ของ
+`วัดความดันผู้ใหญ่`) จะโดน extendable-stem guard (ADR-0003) — input ที่มี residue ไม่รู้จักต่อท้าย
+จะตกเป็น `UNKNOWN` แทนที่จะ match phrase สั้น ซึ่งเป็นพฤติกรรมที่ตั้งใจตามหลัก never-guess-press
 
 ## โมเดล
 

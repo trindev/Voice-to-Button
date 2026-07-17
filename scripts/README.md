@@ -6,6 +6,7 @@
 |---|---|
 | `make_fixture.py` | สร้าง WAV fixture สังเคราะห์ (sine 440 Hz, 16 kHz mono PCM16, 2 วินาที) ที่ `scripts/fixtures/tone.wav` — ใช้ stdlib ล้วน ไม่ต้องติดตั้งอะไร |
 | `smoke.sh` | smoke test end-to-end กับ backend ที่รันอยู่ (`make smoke`) |
+| `mic-test.sh` | อัดเสียงจากไมค์ Mac N วินาที แล้วยิงเข้า `POST /v1/command` ของ backend ที่รันอยู่ — ต้อง `brew install sox` ก่อน |
 | `convert_model.py` | แปลง Whisper checkpoint จาก Hugging Face เป็น CTranslate2 int8 สำหรับ faster-whisper |
 | `requirements-convert.txt` | dependencies ของ `convert_model.py` เท่านั้น (torch/transformers/ctranslate2) — **ห้าม** ใส่ลง `backend/requirements.txt` เด็ดขาด |
 
