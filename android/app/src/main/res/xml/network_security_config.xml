@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    targetSdk 35 blocks cleartext HTTP by default. The voice-api backend runs
+    on the LAN over plain HTTP for the MVP demo, so cleartext is allowed ONLY
+    for the three known demo network paths (spec section 7 / section 8):
+      - 127.0.0.1   : USB + `adb reverse tcp:8000 tcp:8000` (primary backup)
+      - 10.0.2.2    : emulator loopback to host
+      - 192.168.1.100 : LAN IP of the Mac running OrbStack — update this to
+        match the demo network and rebuild if the Mac's IP changes.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">10.0.2.2</domain>
+        <domain includeSubdomains="false">192.168.1.100</domain>
+    </domain-config>
+</network-security-config>
