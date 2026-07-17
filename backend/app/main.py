@@ -12,6 +12,7 @@ with codes: MISSING_AUDIO_FIELD, INVALID_AUDIO, INVALID_TEXT, MODEL_NOT_READY.
 from __future__ import annotations
 
 import io
+import logging
 import threading
 import time
 import uuid
@@ -154,9 +155,28 @@ def _validate_wav(data: bytes) -> None:
         )
 
 
+# Uvicorn only configures its own loggers; give app loggers a visible INFO
+# handler so per-command lines reach `docker compose logs` / `make logs`.
+logging.basicConfig(
+    level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s"
+)
+logger = logging.getLogger("voice_api.command")
+
+
 def _response(
     transcript: str, match: MatchResult, stt_ms: int, intent_ms: int, total_start: float
 ) -> dict:
+    # One line per command so phrase tuning can see exactly what the STT
+    # heard and what the matcher decided (docker compose logs / make logs).
+    logger.info(
+        "transcript=%r intent=%s confidence=%.2f matched_by=%s phrase=%r stt_ms=%d",
+        transcript,
+        match.intent,
+        match.confidence,
+        match.matched_by,
+        match.matched_phrase,
+        stt_ms,
+    )
     return {
         "request_id": str(uuid.uuid4()),
         "transcript": transcript,
