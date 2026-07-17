@@ -1,0 +1,45 @@
+# --- General ---
+.DS_Store
+*.log
+.env
+.env.local
+*.local.yml
+
+# --- Python (backend services) ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+*.egg-info/
+
+# --- ML models (downloaded at runtime, never committed) ---
+models/
+*.bin
+*.gguf
+*.onnx
+
+# --- Android ---
+android/**/build/
+android/.gradle/
+android/local.properties
+android/.idea/
+android/captures/
+*.apk
+*.aab
+*.keystore
+
+# --- Docker ---
+docker-data/
+
+# --- Generated test fixtures ---
+scripts/fixtures/
+
+# --- IDE / tooling ---
+.idea/
+.vscode/
+*.iml

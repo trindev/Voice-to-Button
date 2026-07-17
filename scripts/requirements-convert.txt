@@ -1,0 +1,5 @@
+# Dependencies for scripts/convert_model.py ONLY.
+# Run in a throwaway container — never add these to backend/requirements.txt.
+ctranslate2==4.5.*
+transformers==4.49.*
+torch==2.6.*

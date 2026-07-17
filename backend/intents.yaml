@@ -1,0 +1,105 @@
+# Command registry for the Patient Monitor voice control (hot-reloaded via
+# mtime check; a broken file is logged and the last good registry keeps
+# serving).
+#
+# Targets map 1:1 to the right-hand button column of the Patient Vital Signs
+# Monitor app (see docs/android-ui-ref/S__35872773.jpg).
+#
+# Rules:
+# - Phrases must NOT contain polite particles (they are stripped from input).
+# - Phrases are normalized at load time with the same pipeline as the input
+#   (pythainlp normalize -> newmm tokenize -> drop spaces -> lowercase), so
+#   Latin-mixed variants such as "เปิด EKG" from whisper still match.
+# - NEVER add a bare "วัดความดันเด็ก" phrase: it is ambiguous between Teen and
+#   Infant (cuff pressure differs — guessing is medically unsafe). The matcher
+#   answers UNKNOWN for it so the app can ask the user to be specific.
+# - Bare "วัดความดัน" / "เริ่มวัดความดัน" intentionally maps to START_BP_ADULT:
+#   it matches the device default mode "Adult" (see ADR-0004).
+# - action.type is one of PRESS | TOGGLE | NONE.
+# - action.confirm (optional bool, default false): true = the app must show a
+#   confirmation dialog before actually pressing (dangerous buttons only).
+version: 2
+fuzzy_threshold: 82
+intents:
+  - id: START_BP_ADULT
+    action: {type: PRESS, target: start_bp_adult}
+    phrases:
+      - วัดความดันผู้ใหญ่
+      - เริ่มวัดความดันผู้ใหญ่
+      - วัดความดัน
+      - เริ่มวัดความดัน
+      - สตาร์ทบีพี
+      - บีพีผู้ใหญ่
+      - วัดความดันโหมดผู้ใหญ่
+
+  - id: START_BP_ADULT_FAT
+    action: {type: PRESS, target: start_bp_adult_fat}
+    phrases:
+      - วัดความดันผู้ใหญ่ตัวใหญ่
+      - วัดความดันคนตัวใหญ่
+      - วัดความดันผู้ใหญ่อ้วน
+      - วัดความดันคนอ้วน
+      - บีพีผู้ใหญ่ตัวใหญ่
+
+  - id: START_BP_TEEN
+    action: {type: PRESS, target: start_bp_teen}
+    phrases:
+      - วัดความดันวัยรุ่น
+      - วัดความดันเด็กโต
+      - บีพีวัยรุ่น
+      - บีพีเด็กโต
+
+  - id: START_BP_INFANT
+    action: {type: PRESS, target: start_bp_infant}
+    phrases:
+      - วัดความดันทารก
+      - วัดความดันเด็กทารก
+      - วัดความดันเด็กเล็ก
+      - บีพีทารก
+      - บีพีเด็กเล็ก
+
+  - id: PRESS_CUFF_SIZE
+    action: {type: PRESS, target: cuff_size}
+    phrases:
+      - ขนาดคัฟ
+      - เปลี่ยนขนาดคัฟ
+      - ขนาดผ้าพันแขน
+      - เปลี่ยนขนาดผ้าพันแขน
+      - คัฟไซส์
+
+  - id: TOGGLE_RR
+    action: {type: TOGGLE, target: rr}
+    phrases:
+      - เปิดอาร์อาร์
+      - ปิดอาร์อาร์
+      - เปิดวัดการหายใจ
+      - ปิดวัดการหายใจ
+      - เปิดrr
+      - ปิดrr
+
+  - id: TOGGLE_EKG
+    action: {type: TOGGLE, target: ekg}
+    phrases:
+      - เปิดอีเคจี
+      - ปิดอีเคจี
+      - เปิดคลื่นไฟฟ้าหัวใจ
+      - ปิดคลื่นไฟฟ้าหัวใจ
+      - เปิดekg
+      - ปิดekg
+
+  - id: TOGGLE_O2S
+    action: {type: TOGGLE, target: o2s}
+    phrases:
+      - เปิดโอทูเอส
+      - ปิดโอทูเอส
+      - เปิดออกซิเจน
+      - ปิดออกซิเจน
+      - เปิดo2s
+      - ปิดo2s
+
+  - id: POWER_OFF
+    action: {type: PRESS, target: power_off, confirm: true}
+    phrases:
+      - ปิดเครื่อง
+      - ปิดมอนิเตอร์
+      - ปิดจอมอนิเตอร์

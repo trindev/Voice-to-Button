@@ -1,0 +1,394 @@
+# OpenAPI 3.1 spec for the Voice-to-Button MVP backend (voice-api).
+# Documentation only — no codegen. Clients are hand-written.
+# Must stay in sync with docs/api-contract.md (update both in the same PR).
+openapi: 3.1.0
+info:
+  title: Voice-to-Button API
+  version: 1.0.0
+  description: |
+    API of the `voice-api` backend (FastAPI, Docker, port 8000).
+    Thai voice command -> STT -> intent inference -> action for the Android app
+    (mock UI of the Patient Vital Signs Monitor — right-hand button column:
+    Start BP Adult/Adult Fat/Teen/InFant, Cuff Size, RR, EKG, O2S, OFF).
+    Core principle: never-guess-press — matches that fail their phrase's
+    threshold (or are ambiguous) return UNKNOWN with action
+    {type: NONE, target: null}; the app must not press anything.
+servers:
+  - url: http://localhost:8000
+    description: Local dev (OrbStack publishes port 8000 on host / adb reverse)
+  - url: http://10.0.2.2:8000
+    description: Android emulator loopback to host
+
+paths:
+  /v1/healthz:
+    get:
+      operationId: getHealth
+      summary: Health and model warm-up status
+      description: |
+        Always returns HTTP 200 while the process can serve requests.
+        Readiness is signalled by the `warm` field: false while the STT model
+        is loading (POST /v1/command returns 503 in that window).
+        The compose healthcheck treats the container as healthy only when warm=true.
+        The Android health chip polls this endpoint every 10 seconds.
+      responses:
+        "200":
+          description: Process is up; check `warm` for readiness.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+              examples:
+                warm:
+                  summary: Model loaded, ready to serve
+                  value:
+                    status: ok
+                    engine: whisper
+                    model: small
+                    warm: true
+                loading:
+                  summary: Model still loading
+                  value:
+                    status: ok
+                    engine: whisper
+                    model: small
+                    warm: false
+                stub:
+                  summary: Stub mode — `model` reports "stub"
+                  value:
+                    status: ok
+                    engine: stub
+                    model: stub
+                    warm: true
+
+  /v1/command:
+    post:
+      operationId: postCommand
+      summary: Voice command (audio) -> intent + action
+      description: |
+        Main path. Accepts a WAV file, runs STT then intent matching, and
+        returns the action the app should dispatch.
+        Audio spec: WAV (RIFF), 16 kHz, mono, PCM 16-bit signed LE, max 10 seconds.
+        The server does not resample or convert — non-conforming files get 400.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [audio]
+              properties:
+                audio:
+                  type: string
+                  format: binary
+                  description: WAV file, 16 kHz mono PCM16, <= 10 seconds. Field name must be exactly `audio`.
+            encoding:
+              audio:
+                contentType: audio/wav
+      responses:
+        "200":
+          description: Command processed (including UNKNOWN — a below-threshold match is a valid 200 result).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommandResponse"
+              examples:
+                matched:
+                  summary: Intent matched (exact phrase containment -> confidence 1.0)
+                  value:
+                    request_id: 0f8a9c2e-4b1d-4e6a-9c3f-7d2b5a1e8f60
+                    transcript: "วัดความดันผู้ใหญ่"
+                    intent: START_BP_ADULT
+                    action:
+                      type: PRESS
+                      target: start_bp_adult
+                      confirm: false
+                    confidence: 1.0
+                    timings_ms:
+                      stt: 1200
+                      intent: 4
+                      total: 1250
+                unknown_ambiguous:
+                  summary: Ambiguous ("วัดความดันเด็ก" = Teen or Infant?) — never-guess-press, note the high confidence
+                  value:
+                    request_id: 3b7e1d5a-9c2f-4a8b-b6e0-1f4d7c9a2e53
+                    transcript: "วัดความดันเด็ก"
+                    intent: UNKNOWN
+                    action:
+                      type: NONE
+                      target: null
+                    confidence: 0.93
+                    timings_ms:
+                      stt: 1150
+                      intent: 3
+                      total: 1190
+                unknown_low:
+                  summary: Unrelated speech — best score fails every phrase's threshold
+                  value:
+                    request_id: 5a2c8e1f-7d4b-4f9a-8c6e-3b0d1f7a9c25
+                    transcript: "วันนี้อากาศดีนะ"
+                    intent: UNKNOWN
+                    action:
+                      type: NONE
+                      target: null
+                    confidence: 0.41
+                    timings_ms:
+                      stt: 1150
+                      intent: 3
+                      total: 1190
+        "400":
+          description: |
+            Missing `audio` field, or the file fails WAV validation — the server
+            checks the actual sample rate (16 kHz), channel count (mono),
+            bit depth (PCM16) and duration (<= 10 s); the INVALID_AUDIO message
+            states which property failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                missing_field:
+                  summary: No `audio` field in the multipart form
+                  value:
+                    error:
+                      code: MISSING_AUDIO_FIELD
+                      message: "multipart form must contain a file field named 'audio'"
+                invalid_audio_sample_rate:
+                  summary: Wrong sample rate (message names the failing property)
+                  value:
+                    error:
+                      code: INVALID_AUDIO
+                      message: "audio sample rate is 44100 Hz; expected 16000 Hz (WAV 16kHz mono PCM16, max 10 seconds)"
+                invalid_audio_too_long:
+                  summary: Duration over 10 seconds
+                  value:
+                    error:
+                      code: INVALID_AUDIO
+                      message: "audio is 12.3 seconds; max 10 seconds"
+        "503":
+          description: STT model is not warm yet (still loading).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                not_ready:
+                  value:
+                    error:
+                      code: MODEL_NOT_READY
+                      message: "STT model is still loading; poll /v1/healthz until warm=true"
+
+  /v1/command/text:
+    post:
+      operationId: postCommandText
+      summary: Text command -> intent + action (skips STT)
+      description: |
+        Same pipeline as /v1/command but takes text directly and skips STT.
+        Used by QA to tune and regression-test the intent matcher without audio.
+        `transcript` echoes the input text; `timings_ms.stt` is always 0.
+        Does not touch the STT engine, so it works even while the model is loading.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TextCommandRequest"
+            examples:
+              example:
+                value:
+                  text: "วัดความดังผู้ใหญ่"
+      responses:
+        "200":
+          description: Command processed (including UNKNOWN).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommandResponse"
+              examples:
+                matched_fuzzy:
+                  summary: Fuzzy match — garbled transcript "วัดความดัง..." still matches START_BP_ADULT (~0.9); exact containment would be 1.0
+                  value:
+                    request_id: 8c1d4f7a-2e9b-4c3d-a5f8-6b0e9d2c7a14
+                    transcript: "วัดความดังผู้ใหญ่"
+                    intent: START_BP_ADULT
+                    action:
+                      type: PRESS
+                      target: start_bp_adult
+                      confirm: false
+                    confidence: 0.94
+                    timings_ms:
+                      stt: 0
+                      intent: 5
+                      total: 6
+                matched_confirm:
+                  summary: Dangerous button — confirm=true, the app must show a confirmation dialog before pressing
+                  value:
+                    request_id: 6e3b9d1c-5a7f-4e2d-b8c4-0f9a2d6e1b73
+                    transcript: "ปิดเครื่อง"
+                    intent: POWER_OFF
+                    action:
+                      type: PRESS
+                      target: power_off
+                      confirm: true
+                    confidence: 1.0
+                    timings_ms:
+                      stt: 0
+                      intent: 4
+                      total: 5
+        "400":
+          description: Body is not valid JSON, `text` field is missing, or `text` is empty or whitespace-only.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                invalid_text:
+                  value:
+                    error:
+                      code: INVALID_TEXT
+                      message: "body must be JSON with a non-empty 'text' field"
+
+components:
+  schemas:
+    HealthResponse:
+      type: object
+      required: [status, engine, model, warm]
+      properties:
+        status:
+          type: string
+          const: ok
+          description: Always "ok" while the process can respond.
+        engine:
+          type: string
+          enum: [whisper, stub]
+          description: Active STT engine (from env STT_ENGINE).
+        model:
+          type: string
+          description: Model name or path, e.g. "small", "medium", "/models/thonburian-small-ct2". Stub mode reports "stub".
+          examples: [small, stub]
+        warm:
+          type: boolean
+          description: true when the STT model is loaded and /v1/command is ready; false while loading.
+
+    TextCommandRequest:
+      type: object
+      required: [text]
+      properties:
+        text:
+          type: string
+          minLength: 1
+          description: |
+            Thai command text to run through the intent matcher.
+            Empty or whitespace-only text is rejected with 400 INVALID_TEXT.
+          examples: ["วัดความดันผู้ใหญ่"]
+
+    CommandResponse:
+      type: object
+      required: [request_id, transcript, intent, action, confidence, timings_ms]
+      properties:
+        request_id:
+          type: string
+          format: uuid
+          description: Per-request id for tracing and log correlation.
+        transcript:
+          type: string
+          description: STT output; for /v1/command/text this echoes the input text.
+        intent:
+          type: string
+          enum:
+            - START_BP_ADULT
+            - START_BP_ADULT_FAT
+            - START_BP_TEEN
+            - START_BP_INFANT
+            - PRESS_CUFF_SIZE
+            - TOGGLE_RR
+            - TOGGLE_EKG
+            - TOGGLE_O2S
+            - POWER_OFF
+            - UNKNOWN
+          description: |
+            Matched intent id from intents.yaml, or UNKNOWN when the best match
+            failed its phrase's threshold (base fuzzy_threshold, default 82;
+            gated phrases use threshold+10) or the input was ambiguous
+            (e.g. "วัดความดันเด็ก" — Teen vs Infant). New intents may be added
+            via the registry without an API version bump; clients must dispatch
+            from `action`, never from this field.
+        action:
+          $ref: "#/components/schemas/Action"
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: |
+            Intent matcher score (rule-based similarity, not a probability).
+            Exact phrase containment (longest-match-wins across all intents)
+            scores exactly 1.0. Fuzzy match is a RapidFuzz hybrid divided by
+            100: fuzz.partial_ratio when the input is longer than the phrase,
+            fuzz.ratio when the input is shorter than or equal to the phrase;
+            gated phrases require threshold+10. For UNKNOWN this is the best
+            score that failed its phrase's threshold — because of the gated
+            +10 rule (and ambiguous exact ties) it may exceed the base
+            threshold. Debugging aid only — the client must never press
+            anything for UNKNOWN.
+        timings_ms:
+          $ref: "#/components/schemas/Timings"
+
+    Action:
+      type: object
+      required: [type, target]
+      description: |
+        What the app should do. Clients dispatch buttons from this object only.
+        type NONE (with target null) means "do nothing, show 'ไม่เข้าใจคำสั่ง'".
+        Unrecognized future action values must be treated like NONE.
+      properties:
+        type:
+          type: string
+          enum: [PRESS, TOGGLE, NONE]
+        target:
+          type: [string, "null"]
+          description: |
+            Action target — a button on the monitor mock UI: start_bp_adult,
+            start_bp_adult_fat, start_bp_teen, start_bp_infant, cuff_size,
+            rr, ekg, o2s, power_off; null when type is NONE.
+          examples: [start_bp_adult]
+        confirm:
+          type: boolean
+          default: false
+          description: |
+            Optional, additive (non-breaking). true = the app MUST show a
+            confirmation dialog before executing the action (used for
+            dangerous buttons, e.g. power_off). Clients that do not know the
+            field may ignore it per the additive-field rule, but clients that
+            implement it must honor it.
+
+    Timings:
+      type: object
+      required: [stt, intent, total]
+      properties:
+        stt:
+          type: integer
+          minimum: 0
+          description: STT time in milliseconds; always 0 for /v1/command/text.
+        intent:
+          type: integer
+          minimum: 0
+          description: Intent matching time in milliseconds.
+        total:
+          type: integer
+          minimum: 0
+          description: Total request time in milliseconds.
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum: [MISSING_AUDIO_FIELD, INVALID_AUDIO, INVALID_TEXT, MODEL_NOT_READY]
+              description: Machine-readable error code.
+            message:
+              type: string
+              description: Human-readable explanation.

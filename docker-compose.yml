@@ -1,0 +1,30 @@
+services:
+  voice-api:
+    build: ./backend
+    image: voice-api:dev
+    ports:
+      - "8000:8000"
+    environment:
+      STT_ENGINE: ${STT_ENGINE:-whisper}
+      WHISPER_MODEL: ${WHISPER_MODEL:-small}
+      HF_HOME: /models
+    volumes:
+      - models:/models
+      - ./backend/intents.yaml:/app/intents.yaml:ro
+    mem_limit: 4g
+    healthcheck:
+      # python:3.11-slim has no curl; use the stdlib. Healthy only when warm=true.
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import json,sys,urllib.request; d=json.load(urllib.request.urlopen('http://127.0.0.1:8000/v1/healthz', timeout=4)); sys.exit(0 if d.get('warm') is True else 1)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
+
+volumes:
+  models:
