@@ -1,6 +1,9 @@
 package com.trindev.voicemonitor.ui
 
+import com.trindev.voicemonitor.R
+
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -177,7 +180,7 @@ private fun PttFab(
                         MicGlyph(modifier = Modifier.size(30.dp))
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "PTT",
+                            text = stringResource(R.string.voice_button_label),
                             color = Color.White,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
@@ -189,9 +192,9 @@ private fun PttFab(
         }
         Spacer(modifier = Modifier.height(6.dp))
         val statusText = when {
-            recording -> "กำลังฟัง..."
-            sending -> "กำลังส่ง..."
-            else -> "กดค้างเพื่อพูด"
+            recording -> stringResource(R.string.voice_hint_recording)
+            sending -> stringResource(R.string.voice_hint_sending)
+            else -> stringResource(R.string.voice_hint_idle)
         }
         Text(
             text = statusText,
