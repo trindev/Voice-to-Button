@@ -1,0 +1,133 @@
+package com.trindev.voicemonitor.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.trindev.voicemonitor.state.MonitorViewModel
+import com.trindev.voicemonitor.ui.theme.MonitorColors
+import kotlinx.coroutines.launch
+
+/**
+ * Root composable: monitor mock screen + voice layer + dialog layers + power-off blackout.
+ *
+ * @param requestRecordPermission gate for the first PTT press. Must invoke its callback
+ * synchronously when RECORD_AUDIO is already granted, and must NOT invoke it (only ask
+ * for the permission) otherwise. Defaults to a pass-through for previews/tests.
+ */
+@Composable
+fun MonitorApp(requestRecordPermission: (onGranted: () -> Unit) -> Unit = { grant -> grant() }) {
+    val viewModel: MonitorViewModel = viewModel()
+    val uiState by viewModel.uiState.collectAsState()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    // One-shot snackbar: consume the message immediately, then show it from an
+    // independent scope so clearing the state does not cancel the presentation.
+    LaunchedEffect(uiState.snackbarMessage) {
+        val message = uiState.snackbarMessage ?: return@LaunchedEffect
+        viewModel.consumeSnackbar()
+        scope.launch {
+            snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Short)
+        }
+    }
+
+    // True only while a PTT press that actually started recording is held down, so a
+    // press that merely triggered the permission request never fires onPttReleased().
+    var pttEngaged by remember { mutableStateOf(false) }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = MonitorColors.ScreenBackground,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+            ) {
+                MonitorScreen(
+                    uiState = uiState,
+                    onButtonPressed = viewModel::onButtonPressed,
+                    onOpenSettings = viewModel::openSettings,
+                )
+
+                // Voice layer floats over the waveform area (left side), clear of the
+                // right button column and the bottom toolbar (spec §3.1).
+                VoiceOverlay(
+                    recording = uiState.recording,
+                    sending = uiState.sending,
+                    lastResult = uiState.lastResult,
+                    onPttPressed = {
+                        requestRecordPermission {
+                            pttEngaged = true
+                            viewModel.onPttPressed()
+                        }
+                    },
+                    onPttReleased = {
+                        if (pttEngaged) {
+                            pttEngaged = false
+                            viewModel.onPttReleased()
+                        }
+                    },
+                    onReplay = viewModel::onReplayGolden,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 24.dp, bottom = 64.dp),
+                )
+            }
+        }
+
+        // ---- Dialog layers ---------------------------------------------------
+        uiState.confirmAction?.let { action ->
+            ConfirmActionDialog(
+                action = action,
+                onConfirm = viewModel::onConfirmAccepted,
+                onDismiss = viewModel::onConfirmDismissed,
+            )
+        }
+        if (uiState.cuffDialogVisible) {
+            CuffSizeDialog(onDismiss = viewModel::onCuffDialogDismissed)
+        }
+        if (uiState.settingsVisible) {
+            SettingsDialog(
+                onSave = { url ->
+                    viewModel.saveBaseUrl(url)
+                    viewModel.closeSettings()
+                },
+                onDismiss = viewModel::closeSettings,
+            )
+        }
+
+        // ---- Power-off blackout (topmost layer, swallows all taps) -----------
+        if (uiState.powerOffBlackout) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+                    .pointerInput(Unit) {
+                        detectTapGestures { /* screen is mock-"off": ignore input */ }
+                    },
+            )
+        }
+    }
+}
