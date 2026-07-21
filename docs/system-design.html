@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice-to-Button — เอกสารออกแบบระบบและคู่มือ (v0.4.0)</title>
+</head>
+<body>
+<style>
+  /* ===== Tokens: clinical-monitor instrument palette, both themes ===== */
+  :root {
+    --ground:#eef2f4; --surface:#ffffff; --surface-2:#f4f7f9;
+    --ink:#0f1d26; --muted:#586a75; --faint:#8a99a3;
+    --border:#d6e0e5; --border-strong:#b9c8d0;
+    --accent:#0e7c8e; --accent-ink:#0a5c69; --accent-wash:#e0f0f2;
+    --sys:#d6455b; --hr:#1f9e6e; --spo2:#1a8fc7; --rr:#c9971a; --temp:#d97534;
+    --shadow:0 1px 2px rgba(15,29,38,.06), 0 8px 28px rgba(15,29,38,.06);
+    --mono:"JetBrains Mono","SF Mono",ui-monospace,"Menlo","Consolas",monospace;
+    --sans:"Sarabun","IBM Plex Sans Thai","Noto Sans Thai",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+    --maxw:74ch;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground:#0a0e11; --surface:#111820; --surface-2:#0d141a;
+      --ink:#e7eef2; --muted:#93a4ae; --faint:#63737d;
+      --border:#22303a; --border-strong:#33454f;
+      --accent:#2fd4e6; --accent-ink:#7fe6f1; --accent-wash:#0e2a30;
+      --sys:#ff5a72; --hr:#34d399; --spo2:#41b7ec; --rr:#f4c04e; --temp:#fb923c;
+      --shadow:0 1px 0 rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.45);
+    }
+  }
+  :root[data-theme="light"] {
+    --ground:#eef2f4; --surface:#ffffff; --surface-2:#f4f7f9;
+    --ink:#0f1d26; --muted:#586a75; --faint:#8a99a3;
+    --border:#d6e0e5; --border-strong:#b9c8d0;
+    --accent:#0e7c8e; --accent-ink:#0a5c69; --accent-wash:#e0f0f2;
+    --sys:#d6455b; --hr:#1f9e6e; --spo2:#1a8fc7; --rr:#c9971a; --temp:#d97534;
+    --shadow:0 1px 2px rgba(15,29,38,.06), 0 8px 28px rgba(15,29,38,.06);
+  }
+  :root[data-theme="dark"] {
+    --ground:#0a0e11; --surface:#111820; --surface-2:#0d141a;
+    --ink:#e7eef2; --muted:#93a4ae; --faint:#63737d;
+    --border:#22303a; --border-strong:#33454f;
+    --accent:#2fd4e6; --accent-ink:#7fe6f1; --accent-wash:#0e2a30;
+    --sys:#ff5a72; --hr:#34d399; --spo2:#41b7ec; --rr:#f4c04e; --temp:#fb923c;
+    --shadow:0 1px 0 rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.45);
+  }
+
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--ground); color:var(--ink);
+    font-family:var(--sans); line-height:1.7; font-size:16px;
+    -webkit-font-smoothing:antialiased; }
+  .wrap { max-width:900px; margin:0 auto; padding:0 20px 96px; }
+
+  /* ===== Monitor-style masthead ===== */
+  .mast { background:var(--surface); border-bottom:1px solid var(--border);
+    position:sticky; top:0; z-index:5; }
+  .mast-in { max-width:900px; margin:0 auto; padding:10px 20px;
+    display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+  .mast .dot { width:9px; height:9px; border-radius:50%; background:var(--hr);
+    box-shadow:0 0 0 3px color-mix(in srgb, var(--hr) 22%, transparent); flex:none; }
+  .mast .sys { font-weight:700; letter-spacing:.14em; font-size:.7rem;
+    text-transform:uppercase; color:var(--muted); }
+  .mast .spacer { flex:1; }
+  .chip { font-family:var(--mono); font-size:.72rem; padding:3px 9px;
+    border:1px solid var(--border); border-radius:999px; color:var(--muted);
+    background:var(--surface-2); white-space:nowrap; }
+  .chip.on { color:var(--accent-ink); border-color:color-mix(in srgb,var(--accent) 45%,transparent); }
+
+  /* ===== Title block ===== */
+  header.doc { padding:56px 0 28px; border-bottom:1px solid var(--border); margin-bottom:8px; }
+  .eyebrow { font-size:.72rem; letter-spacing:.22em; text-transform:uppercase;
+    color:var(--accent-ink); font-weight:700; margin:0 0 14px; }
+  h1 { font-size:clamp(1.9rem,4.4vw,2.9rem); line-height:1.12; margin:0 0 14px;
+    letter-spacing:-.01em; text-wrap:balance; font-weight:800; }
+  .lede { font-size:1.12rem; color:var(--muted); max-width:64ch; margin:0; text-wrap:pretty; }
+  .meta-row { display:flex; flex-wrap:wrap; gap:8px 10px; margin-top:22px; }
+
+  /* ===== Vital legend strip ===== */
+  .legend { display:flex; flex-wrap:wrap; gap:6px 16px; margin:22px 0 0;
+    padding:12px 16px; background:var(--surface); border:1px solid var(--border);
+    border-radius:12px; font-size:.82rem; }
+  .legend b { display:inline-flex; align-items:center; gap:7px; font-weight:600; color:var(--muted); }
+  .swatch { width:10px; height:10px; border-radius:3px; display:inline-block; }
+
+  /* ===== Sections ===== */
+  section { padding:40px 0; border-bottom:1px solid var(--border); }
+  section:last-of-type { border-bottom:0; }
+  h2 { font-size:1.5rem; margin:0 0 6px; letter-spacing:-.01em; text-wrap:balance;
+    display:flex; align-items:baseline; gap:12px; }
+  h2 .num { font-family:var(--mono); font-size:.9rem; color:var(--accent-ink);
+    font-weight:700; flex:none; }
+  h3 { font-size:1.08rem; margin:30px 0 8px; letter-spacing:-.005em; }
+  .sub { color:var(--muted); margin:2px 0 20px; max-width:var(--maxw); }
+  p, li { max-width:var(--maxw); }
+  a { color:var(--accent-ink); text-underline-offset:2px; }
+  code { font-family:var(--mono); font-size:.86em; background:var(--surface-2);
+    border:1px solid var(--border); border-radius:5px; padding:.08em .38em; }
+  strong { font-weight:700; }
+
+  /* ===== Callouts ===== */
+  .note { border-left:3px solid var(--accent); background:var(--surface);
+    border-radius:0 12px 12px 0; padding:14px 18px; margin:18px 0; box-shadow:var(--shadow); }
+  .note.warn { border-left-color:var(--sys); }
+  .note.safe { border-left-color:var(--hr); }
+  .note .k { font-size:.72rem; letter-spacing:.14em; text-transform:uppercase;
+    font-weight:700; color:var(--muted); margin:0 0 4px; }
+  .note p { margin:0; }
+
+  /* ===== Diagrams (pure HTML/CSS, render offline) ===== */
+  .diagram { background:var(--surface); border:1px solid var(--border);
+    border-radius:16px; padding:22px; margin:22px 0; box-shadow:var(--shadow); }
+  .diagram .cap { font-size:.75rem; letter-spacing:.14em; text-transform:uppercase;
+    color:var(--faint); font-weight:700; margin:0 0 16px; }
+  .scroll { overflow-x:auto; padding-bottom:6px; }
+  .flow { display:flex; align-items:stretch; gap:0; min-width:min-content; }
+  .node { flex:none; min-width:132px; max-width:200px; background:var(--surface-2);
+    border:1px solid var(--border-strong); border-radius:12px; padding:12px 14px;
+    display:flex; flex-direction:column; gap:3px; }
+  .node .lab { font-size:.64rem; letter-spacing:.13em; text-transform:uppercase;
+    font-weight:700; color:var(--faint); }
+  .node .ttl { font-weight:700; font-size:.95rem; line-height:1.25; }
+  .node .dsc { font-size:.8rem; color:var(--muted); line-height:1.35; }
+  .node.in   { border-color:color-mix(in srgb,var(--spo2) 55%,var(--border)); }
+  .node.in .lab { color:var(--spo2); }
+  .node.ai   { border-color:color-mix(in srgb,var(--accent) 60%,var(--border));
+    background:color-mix(in srgb,var(--accent-wash) 60%,var(--surface)); }
+  .node.ai .lab { color:var(--accent-ink); }
+  .node.safe { border-color:color-mix(in srgb,var(--rr) 55%,var(--border)); }
+  .node.safe .lab { color:var(--rr); }
+  .node.out  { border-color:color-mix(in srgb,var(--hr) 55%,var(--border)); }
+  .node.out .lab { color:var(--hr); }
+  .node.stop { border-color:color-mix(in srgb,var(--sys) 55%,var(--border)); }
+  .node.stop .lab { color:var(--sys); }
+  .conn { flex:none; align-self:center; display:flex; flex-direction:column;
+    align-items:center; justify-content:center; padding:0 4px; min-width:64px; }
+  .conn .cl { font-size:.66rem; color:var(--muted); font-family:var(--mono);
+    margin-bottom:3px; white-space:nowrap; }
+  .conn .ln { width:100%; height:2px; background:var(--border-strong); position:relative; }
+  .conn .ln::after { content:""; position:absolute; right:-1px; top:-4px;
+    border:5px solid transparent; border-left-color:var(--border-strong); }
+  .conn.down { min-width:auto; padding:6px 0; }
+  .conn.down .ln { width:2px; height:26px; }
+  .conn.down .ln::after { right:-4px; top:auto; bottom:-1px;
+    border:5px solid transparent; border-top-color:var(--border-strong); border-left-color:transparent; }
+
+  /* stacked (vertical) diagram for sequence */
+  .seq { display:flex; flex-direction:column; gap:0; }
+  .seq .step { display:grid; grid-template-columns:38px 1fr; gap:14px; align-items:start; }
+  .seq .idx { font-family:var(--mono); font-weight:700; color:var(--accent-ink);
+    border:1px solid var(--border-strong); border-radius:9px; height:38px;
+    display:flex; align-items:center; justify-content:center; background:var(--surface-2); }
+  .seq .body { padding-bottom:18px; }
+  .seq .body .t { font-weight:700; }
+  .seq .body .d { color:var(--muted); font-size:.9rem; }
+  .seq .rail { grid-column:1; justify-self:center; width:2px; background:var(--border);
+    height:100%; min-height:14px; }
+
+  /* ===== Tables ===== */
+  .tbl-scroll { overflow-x:auto; margin:18px 0; border:1px solid var(--border);
+    border-radius:12px; }
+  table { border-collapse:collapse; width:100%; font-size:.9rem; min-width:520px; }
+  th, td { text-align:left; padding:10px 14px; border-bottom:1px solid var(--border);
+    vertical-align:top; }
+  thead th { background:var(--surface-2); font-size:.72rem; letter-spacing:.08em;
+    text-transform:uppercase; color:var(--muted); position:sticky; top:0; }
+  tbody tr:last-child td { border-bottom:0; }
+  td code { white-space:nowrap; }
+  .num-col { font-variant-numeric:tabular-nums; }
+
+  /* ===== Two-column compare ===== */
+  .cols { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin:22px 0; }
+  @media (max-width:640px){ .cols { grid-template-columns:1fr; } }
+  .col { background:var(--surface); border:1px solid var(--border); border-radius:14px;
+    padding:18px; box-shadow:var(--shadow); }
+  .col h4 { margin:0 0 4px; font-size:1.02rem; display:flex; align-items:center; gap:8px; }
+  .col .tag { font-family:var(--mono); font-size:.68rem; padding:2px 8px; border-radius:999px;
+    border:1px solid var(--border); color:var(--muted); }
+  .col ul { margin:10px 0 0; padding-left:18px; }
+  .col li { margin:5px 0; font-size:.9rem; }
+
+  pre.code { background:var(--surface-2); border:1px solid var(--border); border-radius:12px;
+    padding:14px 16px; overflow-x:auto; font-family:var(--mono); font-size:.82rem;
+    line-height:1.55; margin:14px 0; }
+
+  ul.clean { list-style:none; padding:0; margin:14px 0; }
+  ul.clean li { padding:8px 0 8px 26px; position:relative; border-bottom:1px dashed var(--border); }
+  ul.clean li::before { content:""; position:absolute; left:4px; top:15px; width:8px; height:8px;
+    border-radius:2px; background:var(--accent); }
+  ul.clean li:last-child { border-bottom:0; }
+
+  footer.doc { padding:34px 0 0; color:var(--faint); font-size:.82rem; }
+  hr.soft { border:0; border-top:1px solid var(--border); margin:30px 0; }
+
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:4px; }
+  @media (prefers-reduced-motion: reduce){ * { scroll-behavior:auto; } }
+  @media print {
+    .mast { position:static; } body { background:#fff; }
+    section, .diagram, .col, .note { break-inside:avoid; }
+  }
+</style>
+
+<div class="mast">
+  <div class="mast-in">
+    <span class="dot" aria-hidden="true"></span>
+    <span class="sys">Voice&#8209;to&#8209;Button&nbsp;· System Document</span>
+    <span class="spacer"></span>
+    <span class="chip on">v0.4.0</span>
+    <span class="chip">on&#8209;device + cloud</span>
+    <span class="chip">2026&#8209;07&#8209;21</span>
+  </div>
+</div>
+
+<div class="wrap">
+
+  <header class="doc">
+    <p class="eyebrow">เอกสารออกแบบระบบ · Technical &amp; System Manual</p>
+    <h1>สั่งงานเครื่อง Patient Monitor ด้วยเสียงภาษาไทย ผ่านการเชื่อมต่อกับ AI</h1>
+    <p class="lede">ระบบที่เปลี่ยน “เสียงพูดภาษาไทย” เป็น “การกดปุ่มบนแอพ” โดยให้ AI
+      ทำสองหน้าที่ต่อเนื่องกัน — <strong>ถอดเสียง</strong>เป็นข้อความ แล้ว<strong>คาดเดาเจตนา</strong>
+      ว่าจะสั่งให้กดปุ่มใด ภายใต้หลักความปลอดภัย “ไม่มั่นใจ ไม่กด”.</p>
+    <div class="legend" role="note" aria-label="รหัสสีสัญญาณชีพที่ใช้ในไดอะแกรม">
+      <b><span class="swatch" style="background:var(--spo2)"></span> Input / เสียง</b>
+      <b><span class="swatch" style="background:var(--accent)"></span> AI / ประมวลผล</b>
+      <b><span class="swatch" style="background:var(--rr)"></span> Safety gate</b>
+      <b><span class="swatch" style="background:var(--hr)"></span> Action / ปุ่ม</b>
+      <b><span class="swatch" style="background:var(--sys)"></span> Stop / UNKNOWN</b>
+    </div>
+    <div class="note warn" style="margin-top:22px">
+      <p class="k">คำเตือน</p>
+      <p>เอกสารและระบบนี้เป็น <strong>MVP เพื่อพิสูจน์ความเป็นไปได้ (feasibility) เท่านั้น</strong> —
+      แอพเป็น mock UI ไม่ได้เชื่อมต่อเซ็นเซอร์หรืออุปกรณ์การแพทย์จริง ค่าที่แสดงทั้งหมดเป็นค่าจำลอง
+      <strong>ห้ามใช้กับผู้ป่วยจริงหรือใช้งานทางคลินิก</strong>.</p>
+    </div>
+  </header>
+
+  <!-- 1 -->
+  <section id="abstract">
+    <h2><span class="num">01</span> บทคัดย่อ</h2>
+    <p class="sub">ปัญหา วิธีการ และผลลัพธ์ โดยย่อ</p>
+    <p><strong>ปัญหา:</strong> บุคลากรการแพทย์ที่มือไม่ว่าง (สวมถุงมือ/กำลังทำหัตถการ)
+    ต้องการสั่งงานเครื่อง Patient Vital Signs Monitor โดยไม่ต้องแตะจอ.</p>
+    <p><strong>วิธีการ:</strong> ผู้ใช้กดปุ่มไมค์แล้วพูดคำสั่งภาษาไทย → ระบบให้ AI
+    ถอดเสียงเป็นข้อความด้วยโมเดล Whisper → ส่งข้อความเข้าตัวจับเจตนา (intent matcher)
+    ที่เทียบกับชุดคำสั่ง (registry) แล้วคืน “การกระทำ” (action) → แอพกดปุ่มนั้นให้เหมือนนิ้วกด.</p>
+    <p><strong>ผลลัพธ์:</strong> พิสูจน์การทำงานครบวงจร <em>เสียง → AI → ปุ่มถูกกด</em>
+    ทั้งบนสถาปัตยกรรมที่ใช้ backend (cloud) และแบบ <strong>ออฟไลน์ล้วนในเครื่อง (on-device)</strong>
+    ทดสอบบนแท็บเล็ต Android จริง คำสั่งหลักทำงานด้วยความมั่นใจ 1.00 ในเวลา ~1–2 วินาที.</p>
+  </section>
+
+  <!-- 2 -->
+  <section id="overview">
+    <h2><span class="num">02</span> ภาพรวมสถาปัตยกรรม</h2>
+    <p class="sub">ระบบแบ่งเป็น 3 ชั้น และเลือกได้ว่าจะให้ชั้น AI อยู่ที่ backend หรือในเครื่อง</p>
+
+    <div class="diagram">
+      <p class="cap">แผนภาพที่ 1 · องค์ประกอบระบบและการเชื่อมต่อ</p>
+      <div class="scroll">
+        <div class="flow">
+          <div class="node in">
+            <span class="lab">ผู้ใช้ · Input</span>
+            <span class="ttl">แอพ Android</span>
+            <span class="dsc">Push‑to‑talk อัดเสียง 16kHz mono แล้วห่อเป็น WAV</span>
+          </div>
+          <div class="conn"><span class="cl">WAV / PCM</span><span class="ln"></span></div>
+          <div class="node ai">
+            <span class="lab">AI ชั้นที่ 1</span>
+            <span class="ttl">STT (Whisper)</span>
+            <span class="dsc">ถอดเสียงไทยเป็นข้อความ (transcript)</span>
+          </div>
+          <div class="conn"><span class="cl">transcript</span><span class="ln"></span></div>
+          <div class="node ai">
+            <span class="lab">AI ชั้นที่ 2</span>
+            <span class="ttl">Intent Matcher</span>
+            <span class="dsc">คาดเดาเจตนา → action{type,target,confirm}</span>
+          </div>
+          <div class="conn"><span class="cl">action</span><span class="ln"></span></div>
+          <div class="node out">
+            <span class="lab">Output</span>
+            <span class="ttl">CommandDispatcher</span>
+            <span class="dsc">กดปุ่มบนจอ mock เหมือนนิ้วกด</span>
+          </div>
+        </div>
+      </div>
+      <p class="sub" style="margin:16px 0 0; font-size:.86rem">
+        ชั้น AI (กรอบสีฟ้าเข้ม) คือหัวใจของระบบและเป็นส่วนที่เอกสารนี้เน้นอธิบาย — ดูข้อ 03.
+        องค์ประกอบทั้งหมดถูกออกแบบให้ชั้น AI ย้ายไปอยู่ที่ไหนก็ได้ผ่าน interface เดียว
+        (<code>SttEngine</code> / <code>VoiceEngine</code>) จึงมีทั้งโหมด cloud และ on‑device (ดูข้อ 04).
+      </p>
+    </div>
+  </section>
+
+  <!-- 3 -->
+  <section id="ai">
+    <h2><span class="num">03</span> การเชื่อมต่อกับ AI — หัวใจของระบบ</h2>
+    <p class="sub">AI ทำงานเป็นสายพาน 2 ขั้น: “ถอดเสียง” แล้ว “คาดเดาเจตนา” โดยมีด่านความปลอดภัยคั่นก่อนสั่งกดปุ่ม</p>
+
+    <h3>3.1 ขั้นที่ 1 — Speech‑to‑Text (Whisper)</h3>
+    <p>เสียงพูด (WAV 16kHz mono PCM16 ≤ 10 วินาที) ถูกส่งเข้าโมเดล Whisper ที่ตั้งค่าเจาะจงภาษาไทย
+    (<code>language="th"</code>, <code>beam_size=1</code>, <code>vad_filter</code>, และ
+    <code>initial_prompt</code> ที่ใส่คำศัพท์คำสั่งไว้ช่วยเอนเอียงการถอด). ผลลัพธ์คือ
+    <em>transcript</em> — ข้อความภาษาไทยที่ AI ได้ยิน.</p>
+    <div class="note safe">
+      <p class="k">ด่านกัน AI หลอน (STT segment gate · ADR‑0002)</p>
+      <p>เสียงเงียบ/รบกวนทำให้ Whisper “หลอน” เป็นข้อความมั่วได้ (และเพราะ initial_prompt มีคำสั่งอยู่
+      จึงอาจหลอนเป็น “คำสั่งจริง”). ระบบจึง<strong>ทิ้ง segment ที่โมเดลเองบอกว่าไม่น่าเชื่อถือ</strong>
+      (<code>no_speech_prob&gt;0.6</code> และ <code>avg_logprob&lt;-1.0</code>) และยุบ segment ที่ซ้ำติดกัน
+      ก่อนส่งต่อ — transcript ว่างจะกลายเป็น UNKNOWN แทนที่จะเดา.</p>
+    </div>
+
+    <h3>3.2 ขั้นที่ 2 — Intent Matcher (คาดเดาเจตนา → ปุ่ม)</h3>
+    <p>transcript ถูกส่งเข้าตัวจับเจตนาแบบ rule‑based ที่ deterministic (อธิบายได้ ทดสอบเป็นตารางได้
+    ไม่ใช่ LLM) เพื่อเทียบกับ <em>registry</em> คำสั่งใน <code>backend/intents.yaml</code>.
+    สายการทำงานเป็นดังนี้:</p>
+
+    <div class="diagram">
+      <p class="cap">แผนภาพที่ 2 · สายการตัดสินใจของ Intent Matcher (หัวใจ never‑guess‑press)</p>
+      <div class="scroll">
+        <div class="flow">
+          <div class="node in"><span class="lab">Input</span><span class="ttl">transcript</span><span class="dsc">เช่น “วัดความดันผู้ใหญ่”</span></div>
+          <div class="conn"><span class="cl">1</span><span class="ln"></span></div>
+          <div class="node ai"><span class="lab">Normalize</span><span class="ttl">ปรับข้อความ</span><span class="dsc">แก้อักขระ · ตัดคำสุภาพ · newmm · ตัดช่องว่าง</span></div>
+          <div class="conn"><span class="cl">2</span><span class="ln"></span></div>
+          <div class="node ai"><span class="lab">Exact</span><span class="ttl">จับตรงตัว</span><span class="dsc">longest‑match‑wins ข้าม intent</span></div>
+          <div class="conn"><span class="cl">3</span><span class="ln"></span></div>
+          <div class="node safe"><span class="lab">Guard</span><span class="ttl">ด่านกำกวม</span><span class="dsc">extendable‑stem · tie → UNKNOWN</span></div>
+          <div class="conn"><span class="cl">4</span><span class="ln"></span></div>
+          <div class="node ai"><span class="lab">Fuzzy</span><span class="ttl">จับใกล้เคียง</span><span class="dsc">RapidFuzz ≥ threshold 82 (gated +10)</span></div>
+          <div class="conn"><span class="cl">5</span><span class="ln"></span></div>
+          <div class="node out"><span class="lab">Action</span><span class="ttl">คืนคำสั่ง</span><span class="dsc">{type,target,confirm} + confidence</span></div>
+        </div>
+      </div>
+      <div class="conn down" style="margin:6px auto 0; width:64px"><span class="ln"></span></div>
+      <div style="display:flex; justify-content:center">
+        <div class="node stop" style="max-width:280px">
+          <span class="lab">ถ้าไม่ผ่านทุกด่าน</span>
+          <span class="ttl">intent = UNKNOWN</span>
+          <span class="dsc">action = {NONE, null} → แอพแจ้ง “ไม่เข้าใจคำสั่ง” และ<strong>ไม่กดปุ่มใดๆ</strong></span>
+        </div>
+      </div>
+    </div>
+
+    <h3>3.3 หลักการความปลอดภัย “never‑guess‑press”</h3>
+    <p>หลักการกลางของระบบคือ <strong>กดผิดแย่กว่าไม่กด</strong> โดยเฉพาะในบริบทการแพทย์.
+    ทุกความไม่แน่นอนจะจบที่ UNKNOWN ผ่านด่านต่อไปนี้:</p>
+    <ul class="clean">
+      <li><strong>Single‑token gating</strong> — คำโดดพยางค์เดียว/คำกว้าง (เช่น “ปิด”) ห้ามจับตรงตัว ต้องผ่าน threshold ที่สูงกว่า (+10)</li>
+      <li><strong>Extendable‑stem guard</strong> (ADR‑0003) — “วัดความดัน” เป็นต้นคำของหลายปุ่ม; ถ้ามีคำต่อท้ายที่ระบบไม่รู้จัก (อาจเป็นคำที่ STT ถอดเพี้ยน เช่น “เด็ก”→“ดิก”) → UNKNOWN</li>
+      <li><strong>Medical ambiguity</strong> (ADR‑0004) — “วัดความดันเด็ก” กำกวมระหว่าง Teen กับ Infant (แรงบีบ cuff ต่างกัน) → UNKNOWN โดยเจตนา ให้ผู้ใช้ระบุ</li>
+      <li><strong>STT hallucination gate</strong> (ADR‑0002) — ทิ้ง segment ที่ไม่น่าเชื่อถือก่อนถึง matcher (ข้อ 3.1)</li>
+      <li><strong>Confirmation</strong> — คำสั่งอันตราย (<code>POWER_OFF</code>, <code>confirm=true</code>) ต้องมี dialog ยืนยันก่อนเสมอ ทั้งทางเสียงและนิ้วกด</li>
+    </ul>
+
+    <h3>3.4 สัญญาผลลัพธ์ของ AI (action contract)</h3>
+    <p>ไม่ว่าจะโหมดใด AI คืนโครงสร้างเดียวกันเสมอ ให้ฝั่งแอพนำไปกดปุ่ม:</p>
+    <pre class="code">{
+  "transcript": "วัดความดันผู้ใหญ่",
+  "intent": "START_BP_ADULT",
+  "action": { "type": "PRESS", "target": "start_bp_adult", "confirm": false },
+  "confidence": 1.00,
+  "timings_ms": { "stt": 1200, "intent": 4, "total": 1250 }
+}</pre>
+    <p><code>type</code> ∈ <code>PRESS · TOGGLE · NONE</code>; <code>confirm=true</code> = ต้องยืนยันก่อน;
+    <code>intent=UNKNOWN</code> ↔ <code>action={NONE,null}</code> เสมอ.</p>
+  </section>
+
+  <!-- 4 -->
+  <section id="modes">
+    <h2><span class="num">04</span> สองโหมดของชั้น AI: Cloud และ On‑device</h2>
+    <p class="sub">โค้ดแอพชุดเดียว UI/ตัวกดปุ่มเดียวกัน ต่างกันแค่ “ชั้น AI อยู่ที่ไหน” ผ่าน seam <code>VoiceEngine</code></p>
+
+    <div class="cols">
+      <div class="col">
+        <h4><span class="swatch" style="background:var(--spo2)"></span> Cloud <span class="tag">flavor: cloud</span></h4>
+        <p style="color:var(--muted); font-size:.9rem; margin:.4em 0">แอพส่งเสียงไป backend <code>voice-api</code> (Docker) ที่รัน Whisper + matcher</p>
+        <ul>
+          <li>APK เล็ก ~9 MB</li>
+          <li>แม่นสุด (โมเดลใหญ่/สลับได้, มี initial_prompt)</li>
+          <li>ต้องมีเครือข่ายถึง backend</li>
+          <li>เหมาะกับ demo ที่ต้องการความแม่นทุกคำสั่ง</li>
+        </ul>
+      </div>
+      <div class="col">
+        <h4><span class="swatch" style="background:var(--accent)"></span> On‑device <span class="tag">flavor: onDevice</span></h4>
+        <p style="color:var(--muted); font-size:.9rem; margin:.4em 0">Whisper (sherpa‑onnx) + matcher (พอร์ตเป็น Kotlin) ทำงานในเครื่องล้วน</p>
+        <ul>
+          <li>APK ~476 MB (ฝังโมเดลใน assets)</li>
+          <li>ออฟไลน์ 100% — ลบสิทธิ์ INTERNET</li>
+          <li>ความแม่นไทยน้อยกว่า (โมเดลฟรี multilingual)</li>
+          <li>เหมาะกับที่ไม่มีเครือข่าย / ต้องการ privacy</li>
+        </ul>
+      </div>
+    </div>
+    <div class="note">
+      <p class="k">ทั้งสองโหมดเข้าใจ “ทุก phrase” เท่ากัน</p>
+      <p>matcher ฝั่ง on‑device ถูกคอมไพล์จาก <code>intents.yaml</code> ตัวเดียวกับ backend
+      (สคริปต์ <code>compile_intents.py</code>) จึงมีชุดคำสั่งและกฎความปลอดภัยครบเหมือนกัน —
+      ต่างกันเพียงคุณภาพการถอดเสียงของโมเดล ไม่ใช่ตรรกะการตัดสินใจ.</p>
+    </div>
+  </section>
+
+  <!-- 5 -->
+  <section id="sequence">
+    <h2><span class="num">05</span> ลำดับการทำงาน end‑to‑end</h2>
+    <p class="sub">จากกดปุ่มไมค์ ถึงปุ่มบนจอถูกกด (โหมด on‑device — ไม่มีเครือข่าย)</p>
+    <div class="diagram">
+      <p class="cap">แผนภาพที่ 3 · ลำดับเหตุการณ์</p>
+      <div class="seq">
+        <div class="step"><div class="idx">1</div><div class="body"><div class="t">กดปุ่ม Voice ค้าง</div><div class="d">ขอสิทธิ์ไมค์ครั้งแรก แล้วเริ่มอัดด้วย AudioRecord (16kHz mono PCM16)</div></div></div>
+        <div class="step"><div class="idx">2</div><div class="body"><div class="t">พูดคำสั่ง แล้วปล่อยปุ่ม</div><div class="d">หยุดอัด → ห่อ PCM เป็น WAV (สั้นกว่า ~0.3s จะถูกทิ้ง ไม่ส่ง)</div></div></div>
+        <div class="step"><div class="idx">3</div><div class="body"><div class="t">STT ถอดเสียงในเครื่อง</div><div class="d">Whisper (sherpa‑onnx) → transcript ผ่านด่านกัน hallucination</div></div></div>
+        <div class="step"><div class="idx">4</div><div class="body"><div class="t">Matcher คาดเดาเจตนา</div><div class="d">normalize → exact → guard → fuzzy → action + confidence</div></div></div>
+        <div class="step"><div class="idx">5</div><div class="body"><div class="t">แสดงผล + กดปุ่ม + พูดทวน</div><div class="d">overlay โชว์ transcript/intent/conf/เวลา → CommandDispatcher กดปุ่มเป้าหมาย (ผ่าน confirm gate ถ้ามี) → พูดทวนคำสั่งด้วยเสียงไทย</div></div></div>
+        <div class="step"><div class="idx">6</div><div class="body"><div class="t">จอ mock ตอบสนอง</div><div class="d">เช่น Start BP → ความดันวิ่งขึ้น → โชว์ผล + กราฟ vital วิ่ง (ค่าจำลอง)</div></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6 -->
+  <section id="commands">
+    <h2><span class="num">06</span> ชุดคำสั่งเสียง (Command Registry)</h2>
+    <p class="sub">9 intents ตรงกับปุ่มคอลัมน์ขวาของเครื่อง Patient Monitor — พูดได้หลายสำนวนต่อปุ่ม</p>
+    <div class="tbl-scroll">
+      <table>
+        <thead><tr><th>พูดว่า (ตัวอย่าง)</th><th>Intent</th><th>Action</th></tr></thead>
+        <tbody>
+          <tr><td>“วัดความดันผู้ใหญ่” / “วัดความดัน”</td><td><code>START_BP_ADULT</code></td><td>PRESS start_bp_adult</td></tr>
+          <tr><td>“วัดความดันผู้ใหญ่ตัวใหญ่” / “คนอ้วน”</td><td><code>START_BP_ADULT_FAT</code></td><td>PRESS start_bp_adult_fat</td></tr>
+          <tr><td>“วัดความดันวัยรุ่น” / “เด็กโต”</td><td><code>START_BP_TEEN</code></td><td>PRESS start_bp_teen</td></tr>
+          <tr><td>“วัดความดันทารก” / “เด็กเล็ก”</td><td><code>START_BP_INFANT</code></td><td>PRESS start_bp_infant</td></tr>
+          <tr><td>“ขนาดคัฟ” / “เปลี่ยนขนาดผ้าพันแขน”</td><td><code>PRESS_CUFF_SIZE</code></td><td>PRESS cuff_size</td></tr>
+          <tr><td>“เปิด/ปิดอาร์อาร์” / “วัดการหายใจ”</td><td><code>TOGGLE_RR</code></td><td>TOGGLE rr</td></tr>
+          <tr><td>“เปิด/ปิดอีเคจี” / “คลื่นไฟฟ้าหัวใจ”</td><td><code>TOGGLE_EKG</code></td><td>TOGGLE ekg</td></tr>
+          <tr><td>“เปิด/ปิดโอทูเอส” / “ออกซิเจน”</td><td><code>TOGGLE_O2S</code></td><td>TOGGLE o2s</td></tr>
+          <tr><td>“ปิดเครื่อง” / “ออฟ” / “off”</td><td><code>POWER_OFF</code></td><td>PRESS power_off · <strong>confirm</strong></td></tr>
+          <tr><td>“วัดความดันเด็ก” (กำกวม)</td><td><code>UNKNOWN</code></td><td>NONE — ถามผู้ใช้ให้ระบุ</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 7 -->
+  <section id="manual">
+    <h2><span class="num">07</span> คู่มือระบบ</h2>
+    <p class="sub">ติดตั้ง ใช้งาน ปรับแต่ง และแก้ปัญหา</p>
+
+    <h3>7.1 ติดตั้งและรัน</h3>
+    <p><strong>โหมด Cloud</strong> — ต้องมี Docker/OrbStack:</p>
+    <pre class="code">make up            # start backend (whisper) — รอ health warm=true
+make smoke         # go/no-go end-to-end
+# แอพ: cd android &amp;&amp; ./gradlew installCloudDebug  (ต่อ backend ผ่าน adb reverse tcp:8000 tcp:8000)</pre>
+    <p><strong>โหมด On‑device</strong> — ออฟไลน์ ไม่ต้องมี backend:</p>
+    <pre class="code">scripts/fetch-ondevice-assets.sh          # ดึงโมเดล + native lib (ครั้งเดียว, ไม่ commit ลง git)
+cd android &amp;&amp; ./gradlew assembleOnDeviceDebug
+adb install -r app/build/outputs/apk/onDevice/debug/app-onDevice-debug.apk</pre>
+
+    <h3>7.2 การใช้งาน</h3>
+    <ul class="clean">
+      <li>รอ health chip มุมขวาบนเป็น<strong>สีเขียว</strong> (เช่น <code>on-device/whisper-small</code>)</li>
+      <li><strong>กดปุ่ม Voice ค้าง → พูด → ปล่อย</strong> ระบบถอดเสียงแล้วกดปุ่มให้</li>
+      <li><strong>เสียงทวนคำสั่ง</strong> — ระบบพูดทวนคำสั่งที่เข้าใจกลับให้ฟังด้วยเสียงไทยในเครื่อง (Android TTS แบบผู้ช่วยเสียง Siri/Google) ถ้าไม่เข้าใจจะพูด “ไม่เข้าใจคำสั่ง กรุณาพูดอีกครั้ง”</li>
+      <li>ปุ่ม <strong>Reset</strong> เคลียร์ค่าที่วัด/กราฟกลับสถานะว่าง</li>
+      <li>“ปิดเครื่อง” → dialog ยืนยัน → กด <strong>ยืนยัน</strong> เพื่อปิดแอพจริง</li>
+    </ul>
+
+    <h3>7.3 การปรับแต่งชุดคำสั่ง (hot‑reload)</h3>
+    <p>แก้ <code>backend/intents.yaml</code> เซฟแล้วมีผลทันที (ไม่ต้อง restart). กติกาสำคัญ:</p>
+    <ul class="clean">
+      <li>อย่าใส่คำโดด/คำกว้างเป็น phrase หวังผลจับตรงตัว (matcher จะ gate ให้)</li>
+      <li>ห้ามใส่วลีกำกวมทางการแพทย์ (เช่น “วัดความดันเด็ก”) — ต้องปล่อยเป็น UNKNOWN</li>
+      <li>ปุ่มอันตรายตั้ง <code>confirm: true</code>; คำสงวน YAML เช่น <code>off</code> ต้องใส่เครื่องหมายคำพูด</li>
+      <li>on‑device: คอมไพล์ registry ใหม่ด้วย <code>compile_intents.py</code> แล้ว build ใหม่</li>
+    </ul>
+
+    <h3>7.4 แก้ปัญหาเบื้องต้น</h3>
+    <div class="tbl-scroll">
+      <table>
+        <thead><tr><th>อาการ</th><th>สาเหตุ</th><th>วิธีแก้</th></tr></thead>
+        <tbody>
+          <tr><td>chip แดง</td><td>(cloud) backend ไม่ถึง</td><td><code>make up</code> + <code>adb reverse tcp:8000 tcp:8000</code></td></tr>
+          <tr><td>chip เหลืองค้าง</td><td>โมเดลกำลังโหลด</td><td>รอจนเขียว (โหลดครั้งแรกใช้เวลา)</td></tr>
+          <tr><td>ขึ้น “ไม่เข้าใจคำสั่ง” บ่อย</td><td>เสียงถูกถอดเพี้ยน</td><td>ดู transcript ใน overlay → พูดชัดขึ้น หรือเพิ่ม synonym</td></tr>
+          <tr><td>ติดตั้ง APK ไม่ได้ (Xiaomi)</td><td>USER_RESTRICTED</td><td>เปิด “Install via USB” ใน Developer options</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 8 -->
+  <section id="methodology">
+    <h2><span class="num">08</span> ระเบียบวิธีพัฒนาด้วยทีม AI Agent</h2>
+    <p class="sub">โครงการนี้พัฒนาโดย AI agent (Claude) ทำหน้าที่ tech lead ประสานทีม sub‑agent เฉพาะทาง</p>
+    <div class="diagram">
+      <p class="cap">แผนภาพที่ 4 · โครงสร้างทีมพัฒนาและกระบวนการส่งงาน</p>
+      <div class="scroll">
+        <div class="flow">
+          <div class="node ai"><span class="lab">Orchestrator</span><span class="ttl">Tech Lead (Claude)</span><span class="dsc">วางแผน · ตัดสินสถาปัตยกรรม · review · merge</span></div>
+          <div class="conn"><span class="cl">มอบงาน</span><span class="ln"></span></div>
+          <div class="node in"><span class="lab">Sub‑agents</span><span class="ttl">pm · sa · be · fe · qa · tester · doc</span><span class="dsc">ทำงานเฉพาะทางแบบขนาน</span></div>
+          <div class="conn"><span class="cl">PR</span><span class="ln"></span></div>
+          <div class="node safe"><span class="lab">Gate</span><span class="ttl">Review + DoD</span><span class="dsc">build · test · ตรง contract · เอกสาร</span></div>
+          <div class="conn"><span class="cl">squash</span><span class="ln"></span></div>
+          <div class="node out"><span class="lab">main</span><span class="ttl">merge โดย tech lead</span><span class="dsc">1 commit = 1 งานที่จบแล้ว</span></div>
+        </div>
+      </div>
+    </div>
+    <p>การตัดสินใจเชิงสถาปัตยกรรมทุกข้อบันทึกเป็น <strong>ADR</strong> (Architecture Decision Record):
+    ADR‑0001 single‑container backend · ADR‑0002 STT engine + hallucination gate ·
+    ADR‑0003 intent matching + extendable‑stem guard · ADR‑0004 target = Patient Monitor ·
+    ADR‑0005 on‑device single‑APK. ทุกฟีเจอร์ผ่าน PR + review + Definition of Done ก่อน merge.</p>
+  </section>
+
+  <!-- 9 -->
+  <section id="limits">
+    <h2><span class="num">09</span> ข้อจำกัดและแผนถัดไป</h2>
+    <ul class="clean">
+      <li><strong>ความแม่น STT on‑device</strong> — โมเดล Whisper multilingual ฟรีถอดไทยแม่นน้อยกว่า backend (ตัดสั้น/เพี้ยน) คำสั่งหลักใช้ได้ คำอื่นบางส่วนตกเป็น UNKNOWN แบบปลอดภัย</li>
+      <li><strong>ทางแก้ความแม่น</strong> — whisper.cpp (รองรับ initial_prompt, decoder ไม่ตัดสั้น) หรือแปลงโมเดลไทย Thonburian → ONNX/ggml; วัดผลด้วย eval corpus ชุดเดียวกับ Sprint 2</li>
+      <li><strong>Accuracy gate</strong> — เป้าหมาย intent accuracy ≥ 85% บน corpus ภาษาไทยจริง (ยังไม่วัด)</li>
+      <li><strong>ขอบเขต MVP</strong> — mock UI เท่านั้น; การเชื่อมเข้าแอพ monitor จริงเป็น roadmap (voice module SDK หรือ AccessibilityService) หลังผ่าน safety/regulatory</li>
+    </ul>
+  </section>
+
+  <!-- 10 -->
+  <section id="refs">
+    <h2><span class="num">10</span> อ้างอิงในคลังโค้ด</h2>
+    <div class="tbl-scroll">
+      <table>
+        <thead><tr><th>หัวข้อ</th><th>ไฟล์</th></tr></thead>
+        <tbody>
+          <tr><td>สถาปัตยกรรม · module seams</td><td><code>docs/architecture.md</code></td></tr>
+          <tr><td>API contract (source of truth)</td><td><code>docs/api-contract.md</code> · <code>docs/api/openapi.yaml</code></td></tr>
+          <tr><td>การตัดสินใจ (ADR 0001–0005)</td><td><code>docs/adr/</code></td></tr>
+          <tr><td>คู่มือผู้ใช้ (มี screenshot)</td><td><code>docs/user-manual.html</code></td></tr>
+          <tr><td>แอพออฟไลน์ on‑device</td><td><code>docs/android-ondevice.md</code></td></tr>
+          <tr><td>ชุดคำสั่ง (registry)</td><td><code>backend/intents.yaml</code></td></tr>
+          <tr><td>ตัวจับเจตนา (backend)</td><td><code>backend/app/intent/matcher.py</code></td></tr>
+          <tr><td>ตัวจับเจตนา (on‑device Kotlin)</td><td><code>android/.../ondevice/OnDeviceMatcher.kt</code></td></tr>
+          <tr><td>คลังโค้ด</td><td><code>github.com/trindev/Voice-to-Button</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <footer class="doc">
+      <hr class="soft">
+      <p>Voice‑to‑Button MVP · เอกสารออกแบบระบบและคู่มือ · เวอร์ชันซอฟต์แวร์ v0.4.0 ·
+      จัดทำ 2026‑07‑21. เอกสารนี้อธิบายระบบสาธิตเพื่อพิสูจน์ความเป็นไปได้ ไม่ใช่เครื่องมือทางการแพทย์.</p>
+    </footer>
+  </section>
+
+</div>
+</body>
+</html>
