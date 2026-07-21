@@ -13,6 +13,7 @@ import com.trindev.voicemonitor.engine.VoiceEngineFactory
 import com.trindev.voicemonitor.net.ActionDto
 import com.trindev.voicemonitor.settings.SettingsStore
 import com.trindev.voicemonitor.voice.PttRecorder
+import com.trindev.voicemonitor.voice.SpeechFeedback
 import com.trindev.voicemonitor.voice.WavCodec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -102,6 +103,7 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
     private val settings = SettingsStore(app)
     private val engine: VoiceEngine = VoiceEngineFactory.create(app, settings)
     private val recorder = PttRecorder()
+    private val speech = SpeechFeedback(app)
 
     private val _uiState = MutableStateFlow(MonitorUiState())
     val uiState: StateFlow<MonitorUiState> = _uiState.asStateFlow()
@@ -231,9 +233,25 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
                 dispatcher.dispatch(result.action)
+                // Spoken read-back of the understood command (assistant-style).
+                speech.speak(spokenReadback(result.intent))
             }
             is EngineOutcome.Error -> showSnackbar(outcome.message)
         }
+    }
+
+    /** Thai phrase spoken back to confirm the recognized command. */
+    private fun spokenReadback(intent: String): String = when (intent) {
+        "START_BP_ADULT" -> "วัดความดันผู้ใหญ่"
+        "START_BP_ADULT_FAT" -> "วัดความดันผู้ใหญ่ตัวใหญ่"
+        "START_BP_TEEN" -> "วัดความดันวัยรุ่น"
+        "START_BP_INFANT" -> "วัดความดันทารก"
+        "PRESS_CUFF_SIZE" -> "เปลี่ยนขนาดคัฟ"
+        "TOGGLE_RR" -> "สลับการวัดการหายใจ"
+        "TOGGLE_EKG" -> "สลับอีเคจี"
+        "TOGGLE_O2S" -> "สลับออกซิเจน"
+        "POWER_OFF" -> "ยืนยันการปิดเครื่อง"
+        else -> "ไม่เข้าใจคำสั่ง กรุณาพูดอีกครั้ง"
     }
 
     // ------------------------------------------------------- finger presses ---
@@ -419,6 +437,7 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { recorder.stop() }
         }
         runCatching { engine.close() }
+        runCatching { speech.shutdown() }
         super.onCleared()
     }
 

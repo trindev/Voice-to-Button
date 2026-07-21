@@ -97,6 +97,7 @@ scripts/mic-test.sh
 
 ## เอกสาร
 
+- [docs/system-design.html](docs/system-design.html) · [.md](docs/system-design.md) — **เอกสารออกแบบระบบ + คู่มือ (วิชาการ)**: การเชื่อมต่อกับ AI, ไดอะแกรม, safety, สองโหมด cloud/on-device
 - [docs/android-app-spec.md](docs/android-app-spec.md) — สเปคแอพ Android ฉบับเต็ม (UI, audio, network, dispatcher)
 - [docs/android-ondevice.md](docs/android-ondevice.md) — แอพเวอร์ชันออฟไลน์ (flavor `onDevice`, on-device single APK — ไม่ต้องมี backend)
 - [docs/adr/0004-target-app-patient-monitor.md](docs/adr/0004-target-app-patient-monitor.md) — target app = Patient Monitor, ชุดคำสั่ง 9 intents, กติกา safety
