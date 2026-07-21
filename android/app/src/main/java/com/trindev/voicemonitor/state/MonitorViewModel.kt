@@ -6,10 +6,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.trindev.voicemonitor.dispatch.CommandDispatcher
 import com.trindev.voicemonitor.dispatch.MonitorCallbacks
+import com.trindev.voicemonitor.engine.EngineHealth
+import com.trindev.voicemonitor.engine.EngineOutcome
+import com.trindev.voicemonitor.engine.VoiceEngine
+import com.trindev.voicemonitor.engine.VoiceEngineFactory
 import com.trindev.voicemonitor.net.ActionDto
-import com.trindev.voicemonitor.net.ApiResult
-import com.trindev.voicemonitor.net.CommandResponse
-import com.trindev.voicemonitor.net.VoiceApi
 import com.trindev.voicemonitor.settings.SettingsStore
 import com.trindev.voicemonitor.voice.PttRecorder
 import com.trindev.voicemonitor.voice.WavCodec
@@ -32,7 +33,7 @@ data class VoiceResult(
     val totalMs: Long,
 )
 
-/** Backend health chip state (spec section 3.3). */
+/** Voice-engine health chip state (spec section 3.3). */
 enum class HealthState { GREEN, YELLOW, RED }
 
 data class MonitorUiState(
@@ -59,14 +60,15 @@ data class MonitorUiState(
 
 /**
  * Single source of truth for the monitor screen. Owns the settings store,
- * the HTTP client, the PTT recorder, and the command dispatcher. Finger
- * presses ([onButtonPressed]) and voice results converge on the same
- * dispatcher callbacks — including the central confirm gate for power off.
+ * the PTT recorder, the command dispatcher, and a flavor-provided
+ * [VoiceEngine] (cloud backend or fully on-device). Finger presses
+ * ([onButtonPressed]) and voice results converge on the same dispatcher
+ * callbacks — including the central confirm gate for power off.
  */
 class MonitorViewModel(app: Application) : AndroidViewModel(app) {
 
     private val settings = SettingsStore(app)
-    private val api = VoiceApi(baseUrlProvider = { settings.baseUrl })
+    private val engine: VoiceEngine = VoiceEngineFactory.create(app, settings)
     private val recorder = PttRecorder()
 
     private val _uiState = MutableStateFlow(MonitorUiState())
@@ -99,6 +101,7 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         // Health polling loop: every 10s while the scope is alive (spec section 3.3).
+        // For the on-device engine status() is instant; for cloud it is a healthz call.
         viewModelScope.launch {
             while (isActive) {
                 pollHealthOnce()
@@ -138,7 +141,7 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
             showSnackbar(MSG_TOO_SHORT)
             return
         }
-        sendWav(WavCodec.pcmToWav(pcm))
+        recognize(pcm)
     }
 
     /** Sends the bundled golden fixture through the exact same path as PTT. */
@@ -148,10 +151,12 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _uiState.update { it.copy(sending = true) }
             try {
-                val wavBytes = withContext(Dispatchers.IO) {
-                    getApplication<Application>().assets.open(GOLDEN_ASSET).use { it.readBytes() }
+                val pcm = withContext(Dispatchers.IO) {
+                    val wav = getApplication<Application>().assets.open(GOLDEN_ASSET)
+                        .use { it.readBytes() }
+                    WavCodec.wavToPcm(wav)
                 }
-                handleCommandResult(api.postCommand(wavBytes))
+                handleOutcome(engine.recognize(pcm, PttRecorder.SAMPLE_RATE))
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to read $GOLDEN_ASSET from assets", e)
                 showSnackbar(MSG_SEND_FAILED)
@@ -161,53 +166,37 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun sendWav(wavBytes: ByteArray) {
+    private fun recognize(pcm: ByteArray) {
         if (_uiState.value.sending) return
         viewModelScope.launch {
             _uiState.update { it.copy(sending = true) }
             try {
-                handleCommandResult(api.postCommand(wavBytes))
+                handleOutcome(engine.recognize(pcm, PttRecorder.SAMPLE_RATE))
             } finally {
-                // Always release the PTT loading state (spec section 5.2).
+                // Always release the loading state (spec section 5.2).
                 _uiState.update { it.copy(sending = false) }
             }
         }
     }
 
-    private fun handleCommandResult(result: ApiResult<CommandResponse>) {
-        when (result) {
-            is ApiResult.Ok -> {
-                val response = result.value
+    private fun handleOutcome(outcome: EngineOutcome) {
+        when (outcome) {
+            is EngineOutcome.Ok -> {
+                val result = outcome.result
                 _uiState.update {
                     it.copy(
                         lastResult = VoiceResult(
-                            transcript = response.transcript,
-                            intent = response.intent,
-                            confidence = response.confidence,
-                            totalMs = response.timings_ms.total,
+                            transcript = result.transcript,
+                            intent = result.intent,
+                            confidence = result.confidence,
+                            totalMs = result.totalMs,
                         )
                     )
                 }
-                dispatcher.dispatch(response.action)
+                dispatcher.dispatch(result.action)
             }
-            is ApiResult.Failure -> {
-                Log.w(
-                    TAG,
-                    "Command failed: http=${result.httpCode} code=${result.code} message=${result.message}"
-                )
-                showSnackbar(failureMessage(result))
-            }
-            is ApiResult.NetworkError -> {
-                Log.w(TAG, "Command network error", result.exception)
-                showSnackbar(MSG_CONNECTION_FAILED)
-            }
+            is EngineOutcome.Error -> showSnackbar(outcome.message)
         }
-    }
-
-    /** Error-to-UX mapping per spec section 5.2. */
-    private fun failureMessage(failure: ApiResult.Failure): String = when {
-        failure.code == "MODEL_NOT_READY" || failure.httpCode == 503 -> MSG_MODEL_NOT_READY
-        else -> MSG_SEND_FAILED
     }
 
     // ------------------------------------------------------- finger presses ---
@@ -282,7 +271,7 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
     fun saveBaseUrl(url: String) {
         settings.baseUrl = url
         _uiState.update { it.copy(settingsVisible = false) }
-        // Re-check health against the new base URL right away.
+        // Re-check health right away (matters for the cloud engine).
         viewModelScope.launch { pollHealthOnce() }
     }
 
@@ -297,29 +286,13 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
     // -------------------------------------------------------------- health ---
 
     private suspend fun pollHealthOnce() {
-        when (val result = api.healthz()) {
-            is ApiResult.Ok -> {
-                val health = result.value
-                if (health.warm) {
-                    _uiState.update {
-                        it.copy(
-                            health = HealthState.GREEN,
-                            healthDetail = "${health.engine}/${health.model}",
-                        )
-                    }
-                } else {
-                    _uiState.update {
-                        it.copy(health = HealthState.YELLOW, healthDetail = HEALTH_DETAIL_LOADING)
-                    }
-                }
-            }
-            is ApiResult.Failure -> _uiState.update {
-                it.copy(health = HealthState.RED, healthDetail = "HTTP ${result.httpCode}")
-            }
-            is ApiResult.NetworkError -> _uiState.update {
-                it.copy(health = HealthState.RED, healthDetail = HEALTH_DETAIL_OFFLINE)
-            }
+        val status = engine.status()
+        val mapped = when (status.health) {
+            EngineHealth.GREEN -> HealthState.GREEN
+            EngineHealth.YELLOW -> HealthState.YELLOW
+            EngineHealth.RED -> HealthState.RED
         }
+        _uiState.update { it.copy(health = mapped, healthDetail = status.detail) }
     }
 
     // ------------------------------------------------------------- cleanup ---
@@ -328,6 +301,7 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
         if (recorder.isRecording) {
             runCatching { recorder.stop() }
         }
+        runCatching { engine.close() }
         super.onCleared()
     }
 
@@ -338,15 +312,13 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
         const val NIBP_MEASURING_MS = 5_000L
         const val BLACKOUT_MS = 2_000L
 
-        // User-facing voice-layer messages (Thai per spec sections 3.1, 4.4, 5.2).
+        // User-facing voice-layer messages that are engine-independent
+        // (Thai per spec sections 3.1, 4.4). Engine-specific errors (network,
+        // model-not-ready, STT failure) are localized inside each engine.
         const val MSG_TOO_SHORT = "สั้นเกินไป ลองใหม่"
         const val MSG_UNKNOWN = "ไม่เข้าใจคำสั่ง กรุณาระบุ เช่น วัดความดันทารก"
         const val MSG_UNSUPPORTED = "คำสั่งนี้ยังไม่รองรับ"
-        const val MSG_MODEL_NOT_READY = "ระบบกำลังเตรียมโมเดล รอสักครู่"
-        const val MSG_SEND_FAILED = "ส่งเสียงไม่สำเร็จ ลองอัดใหม่"
-        const val MSG_CONNECTION_FAILED = "เชื่อมต่อ backend ไม่ได้ — เช็ค network / Base URL ใน Settings"
         const val MSG_RECORD_FAILED = "อัดเสียงไม่สำเร็จ ลองใหม่"
-        const val HEALTH_DETAIL_LOADING = "กำลังโหลดโมเดล"
-        const val HEALTH_DETAIL_OFFLINE = "ต่อ backend ไม่ได้"
+        const val MSG_SEND_FAILED = "ส่งเสียงไม่สำเร็จ ลองอัดใหม่"
     }
 }

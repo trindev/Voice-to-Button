@@ -196,10 +196,39 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk</code></pre>
 &lt;string name="voice_hint_recording"&gt;กำลังฟัง…&lt;/string&gt;
 &lt;string name="voice_hint_sending"&gt;กำลังส่ง…&lt;/string&gt;</code></pre>
 
-<h2 id="ref">9. อ้างอิง</h2>
+<h2 id="offline">9. แอพเวอร์ชันออฟไลน์ (ไม่ต้องมี backend)</h2>
+<p>แอพมี <b>อีกเวอร์ชันหนึ่ง</b> (ไฟล์ APK คนละตัว — flavor <code>onDevice</code>) ที่ถอดเสียงและเข้าใจคำสั่ง
+<b>ในเครื่องล้วน</b> — ไม่ต้องเปิด backend, ไม่ต้องต่อเน็ต, ไม่ต้องตั้ง Base URL เลย
+เหมาะกับตอน demo ที่ไม่อยากพึ่ง Mac หรือเครือข่าย (ปิด Wi-Fi ทั้งหมดก็ยังใช้ได้)</p>
+
+<table>
+  <tr><th></th><th>เวอร์ชันปกติ (cloud)</th><th>เวอร์ชันออฟไลน์ (onDevice)</th></tr>
+  <tr><td>ต้องเปิด backend / ต่อเน็ต?</td><td>ต้อง</td><td><b>ไม่ต้อง</b></td></tr>
+  <tr><td>ตั้ง Base URL / <code>adb reverse</code>?</td><td>ต้อง (ดูข้อ 2.3)</td><td><b>ไม่ต้อง</b></td></tr>
+  <tr><td>health chip เมื่อพร้อม</td><td><span class="dot" style="background:var(--green)"></span>เขียว</td><td><span class="dot" style="background:var(--green)"></span>เขียว — ขึ้นข้อความ <code>on-device/whisper-small</code></td></tr>
+  <tr><td>ขนาดไฟล์ APK</td><td>เล็ก</td><td>ใหญ่กว่ามาก (ฝังโมเดลเสียงไว้ในตัว)</td></tr>
+</table>
+
+<p><b>วิธีใช้เหมือนเดิมทุกอย่าง:</b> เปิดแอพ → รอ health chip เขียว (ครั้งแรกโหลดโมเดลสักครู่) →
+กดปุ่มไมค์ (Voice) ค้างแล้วพูด (หรือกดปุ่ม Replay เพื่อทดสอบ) → ปุ่มเป้าหมายถูกกดให้เอง
+กติกาความปลอดภัยทั้งหมด (ข้อ 5) ใช้เหมือนกัน รวมถึง <code>ปิดเครื่อง</code> ที่ต้องยืนยันก่อนเสมอ</p>
+
+<div class="card warn">
+  <b>⚠️ ข้อจำกัด — ความแม่นเสียงภาษาไทยบนเครื่องยังสู้เวอร์ชัน backend ไม่ได้:</b>
+  โมเดลที่รันในเครื่อง (ฟรี รองรับหลายภาษา) ถอดภาษาไทยได้หยาบกว่า backend —
+  <b>คำสั่งหลักใช้ได้</b> (เช่น "วัดความดันผู้ใหญ่") แต่ <b>บางคำสั่งอาจขึ้น "ไม่เข้าใจคำสั่ง"</b>
+  (ระบบเลือกไม่กดดีกว่ากดผิด — ปลอดภัยไว้ก่อน) ถ้าต้องการความแม่นครบทุกคำสั่ง
+  <b>ให้ใช้เวอร์ชันปกติ (cloud) ที่ต่อ backend</b>
+</div>
+
+<p class="cap">รายละเอียดสำหรับทีม (วิธี build, <code>applicationId</code>, ข้อจำกัดเชิงเทคนิค และ roadmap ยกระดับความแม่น):
+<code>docs/android-ondevice.md</code> และ <code>docs/adr/0005-on-device-single-apk.md</code></p>
+
+<h2 id="ref">10. อ้างอิง</h2>
 <ul>
   <li>สเปคแอพฉบับเต็ม: <code>docs/android-app-spec.md</code> · สถาปัตยกรรม: <code>docs/architecture.md</code></li>
   <li>API contract: <code>docs/api-contract.md</code> · ชุดคำสั่ง (แก้/เพิ่มได้): <code>backend/intents.yaml</code> (hot-reload)</li>
+  <li>เวอร์ชันออฟไลน์ (on-device single APK): <code>docs/android-ondevice.md</code> · <code>docs/adr/0005-on-device-single-apk.md</code></li>
   <li>Repo: <code>github.com/trindev/Voice-to-Button</code></li>
 </ul>
 

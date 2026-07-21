@@ -1,3 +1,8 @@
 build/
 .gradle/
 local.properties
+
+# On-device flavor: vendored native AAR + whisper model weights.
+# Fetched by scripts/fetch-ondevice-assets.sh, never committed (weights rule).
+app/libs/*.aar
+app/src/onDevice/assets/whisper/

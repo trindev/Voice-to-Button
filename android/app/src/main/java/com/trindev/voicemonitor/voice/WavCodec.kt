@@ -63,4 +63,15 @@ object WavCodec {
         out.put(pcm)
         return out.array()
     }
+
+    /**
+     * Strips a standard 44-byte RIFF/WAVE header, returning the raw PCM payload.
+     *
+     * Used to feed a bundled WAV asset (golden.wav) through the same PCM path
+     * as a live recording. Assumes the canonical 44-byte header this codec and
+     * the backend fixtures produce; returns the input unchanged if it is too
+     * short to contain a header.
+     */
+    fun wavToPcm(wav: ByteArray): ByteArray =
+        if (wav.size <= HEADER_SIZE) ByteArray(0) else wav.copyOfRange(HEADER_SIZE, wav.size)
 }

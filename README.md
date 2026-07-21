@@ -88,7 +88,8 @@ scripts/mic-test.sh
 │   │   └── intent/         # IntentMatcher (rule-based + fuzzy)
 │   ├── intents.yaml        # command registry (bind-mount, hot-reload)
 │   └── tests/              # pytest: intent matcher + API (stub mode)
-├── scripts/                # smoke.sh, mic-test.sh, make_fixture.py, convert_model.py
+├── scripts/                # smoke.sh, mic-test.sh, make_fixture.py, convert_model.py,
+│                           #   compile_intents.py + fetch-ondevice-assets.sh (on-device flavor)
 ├── android/                # แอพ Android (Kotlin + Compose) — โปรเจคเต็ม build ได้ด้วย Gradle CLI
 │   └── README.md           # วิธี setup + build
 └── docs/                   # เอกสารทั้งหมด
@@ -97,7 +98,9 @@ scripts/mic-test.sh
 ## เอกสาร
 
 - [docs/android-app-spec.md](docs/android-app-spec.md) — สเปคแอพ Android ฉบับเต็ม (UI, audio, network, dispatcher)
+- [docs/android-ondevice.md](docs/android-ondevice.md) — แอพเวอร์ชันออฟไลน์ (flavor `onDevice`, on-device single APK — ไม่ต้องมี backend)
 - [docs/adr/0004-target-app-patient-monitor.md](docs/adr/0004-target-app-patient-monitor.md) — target app = Patient Monitor, ชุดคำสั่ง 9 intents, กติกา safety
+- [docs/adr/0005-on-device-single-apk.md](docs/adr/0005-on-device-single-apk.md) — ADR: on-device single-APK flavor (offline whisper + Kotlin matcher)
 - [docs/git-workflow.md](docs/git-workflow.md) — กติกา git: trunk-based + PR, Conventional Commits, squash merge
 - [docs/android-ui-ref/](docs/android-ui-ref/) — ภาพอ้างอิง UI จากอุปกรณ์จริง (หน้าจอ Patient Monitor)
 - [docs/user-manual.html](docs/user-manual.html) — คู่มือผู้ใช้ (ไทย, มี screenshot + หมวด config)
@@ -107,6 +110,8 @@ scripts/mic-test.sh
 ## สถานะโปรเจค
 
 **Sprint 0 เสร็จแล้ว และงานหลักของ Sprint 1 (แอพ Android + APK + E2E บน emulator กับ whisper จริง) เสร็จก่อนกำหนดตั้งแต่ 17 ก.ค. 2026.** เหลือ E2E บนอุปกรณ์จริงครบ 3 network paths เป็น gate G1. แผนงานทีมถัดไปดู [docs/status/2026-07-17-next-team-plan.md](docs/status/2026-07-17-next-team-plan.md). Demo Day วันศุกร์ที่ **14 ส.ค. 2026**.
+
+นอกจากเวอร์ชันหลัก (flavor `cloud` ที่ต้องมี backend) ตอนนี้มี **แอพเวอร์ชันออฟไลน์ (on-device single APK, flavor `onDevice`)** ที่รัน whisper + intent matcher ในเครื่องล้วน ไม่ต้องมี backend/เน็ต — พิสูจน์ feasibility ออฟไลน์ได้จริง (build จากโค้ดชุดเดียวกัน, ติดตั้งคู่กับ cloud ได้; รายละเอียด + ข้อจำกัดความแม่น STT บนเครื่องดู [docs/android-ondevice.md](docs/android-ondevice.md)).
 
 | Sprint | ช่วง | เป้าหมาย |
 |---|---|---|

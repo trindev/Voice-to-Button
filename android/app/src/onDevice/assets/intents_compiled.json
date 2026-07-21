@@ -1,0 +1,357 @@
+{
+  "fuzzy_threshold": 82,
+  "gated_bonus": 10,
+  "max_gated_phrase_chars": 3,
+  "default_fuzzy_threshold": 82,
+  "particles": [
+    "ครับ",
+    "คะ",
+    "ค่ะ",
+    "ด้วย",
+    "ที",
+    "นะ",
+    "หน่อย"
+  ],
+  "intents": [
+    {
+      "id": "START_BP_ADULT",
+      "action": {
+        "type": "PRESS",
+        "target": "start_bp_adult",
+        "confirm": false
+      },
+      "phrases": [
+        {
+          "text": "เริ่มวัดความดันผู้ใหญ่",
+          "gated": false,
+          "extendable": true
+        },
+        {
+          "text": "วัดความดันโหมดผู้ใหญ่",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "วัดความดันผู้ใหญ่",
+          "gated": false,
+          "extendable": true
+        },
+        {
+          "text": "เริ่มวัดความดัน",
+          "gated": false,
+          "extendable": true
+        },
+        {
+          "text": "บีพีผู้ใหญ่",
+          "gated": false,
+          "extendable": true
+        },
+        {
+          "text": "วัดความดัน",
+          "gated": false,
+          "extendable": true
+        },
+        {
+          "text": "สตาร์ทบีพี",
+          "gated": false,
+          "extendable": false
+        }
+      ]
+    },
+    {
+      "id": "START_BP_ADULT_FAT",
+      "action": {
+        "type": "PRESS",
+        "target": "start_bp_adult_fat",
+        "confirm": false
+      },
+      "phrases": [
+        {
+          "text": "วัดความดันผู้ใหญ่ตัวใหญ่",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "วัดความดันผู้ใหญ่อ้วน",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "วัดความดันคนตัวใหญ่",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "บีพีผู้ใหญ่ตัวใหญ่",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "วัดความดันคนอ้วน",
+          "gated": false,
+          "extendable": false
+        }
+      ]
+    },
+    {
+      "id": "START_BP_TEEN",
+      "action": {
+        "type": "PRESS",
+        "target": "start_bp_teen",
+        "confirm": false
+      },
+      "phrases": [
+        {
+          "text": "วัดความดันวัยรุ่น",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "วัดความดันเด็กโต",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "บีพีวัยรุ่น",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "บีพีเด็กโต",
+          "gated": false,
+          "extendable": false
+        }
+      ]
+    },
+    {
+      "id": "START_BP_INFANT",
+      "action": {
+        "type": "PRESS",
+        "target": "start_bp_infant",
+        "confirm": false
+      },
+      "phrases": [
+        {
+          "text": "วัดความดันเด็กทารก",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "วัดความดันเด็กเล็ก",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "วัดความดันทารก",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "บีพีเด็กเล็ก",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "บีพีทารก",
+          "gated": false,
+          "extendable": false
+        }
+      ]
+    },
+    {
+      "id": "PRESS_CUFF_SIZE",
+      "action": {
+        "type": "PRESS",
+        "target": "cuff_size",
+        "confirm": false
+      },
+      "phrases": [
+        {
+          "text": "เปลี่ยนขนาดผ้าพันแขน",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "เปลี่ยนขนาดคัฟ",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "ขนาดผ้าพันแขน",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "ขนาดคัฟ",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "คัฟไซส์",
+          "gated": false,
+          "extendable": false
+        }
+      ]
+    },
+    {
+      "id": "TOGGLE_RR",
+      "action": {
+        "type": "TOGGLE",
+        "target": "rr",
+        "confirm": false
+      },
+      "phrases": [
+        {
+          "text": "เปิดวัดการหายใจ",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "ปิดวัดการหายใจ",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "เปิดอาร์อาร์",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "ปิดอาร์อาร์",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "เปิดrr",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "ปิดrr",
+          "gated": false,
+          "extendable": false
+        }
+      ]
+    },
+    {
+      "id": "TOGGLE_EKG",
+      "action": {
+        "type": "TOGGLE",
+        "target": "ekg",
+        "confirm": false
+      },
+      "phrases": [
+        {
+          "text": "เปิดคลื่นไฟฟ้าหัวใจ",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "ปิดคลื่นไฟฟ้าหัวใจ",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "เปิดอีเคจี",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "ปิดอีเคจี",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "เปิดekg",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "ปิดekg",
+          "gated": false,
+          "extendable": false
+        }
+      ]
+    },
+    {
+      "id": "TOGGLE_O2S",
+      "action": {
+        "type": "TOGGLE",
+        "target": "o2s",
+        "confirm": false
+      },
+      "phrases": [
+        {
+          "text": "เปิดออกซิเจน",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "เปิดโอทูเอส",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "ปิดออกซิเจน",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "ปิดโอทูเอส",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "เปิดo2s",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "ปิดo2s",
+          "gated": false,
+          "extendable": false
+        }
+      ]
+    },
+    {
+      "id": "POWER_OFF",
+      "action": {
+        "type": "PRESS",
+        "target": "power_off",
+        "confirm": true
+      },
+      "phrases": [
+        {
+          "text": "ปิดจอมอนิเตอร์",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "ปิดมอนิเตอร์",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "เพาเวอร์ออฟ",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "ปิดเครื่อง",
+          "gated": false,
+          "extendable": false
+        },
+        {
+          "text": "ออฟ",
+          "gated": true,
+          "extendable": false
+        },
+        {
+          "text": "off",
+          "gated": true,
+          "extendable": false
+        }
+      ]
+    }
+  ]
+}
