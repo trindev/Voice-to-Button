@@ -24,6 +24,20 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.random.Random
+
+/** Per-mode mock NIBP ranges (typical values only — demo mock, not clinical). */
+private enum class BpMode(
+    val inflatePeak: Int,
+    val sysRange: IntRange,
+    val diaRange: IntRange,
+    val pulseRange: IntRange,
+) {
+    ADULT(180, 112..128, 72..84, 68..80),
+    ADULT_FAT(200, 126..142, 80..92, 70..84),
+    TEEN(160, 102..116, 64..78, 74..88),
+    INFANT(130, 82..98, 50..64, 100..124),
+}
 
 /** Last voice request result shown in the overlay panel. */
 data class VoiceResult(
@@ -36,12 +50,27 @@ data class VoiceResult(
 /** Voice-engine health chip state (spec section 3.3). */
 enum class HealthState { GREEN, YELLOW, RED }
 
+/** NIBP tile phase (mock live measurement). */
+enum class NibpPhase { IDLE, INFLATING, RESULT }
+
 data class MonitorUiState(
     val rrOn: Boolean = true,
     val ekgOn: Boolean = true,
     val o2sOn: Boolean = false,
-    /** "Measuring..." shown on the NIBP tile for ~5s after any Start BP. */
-    val nibpMeasuring: Boolean = false,
+    /** Mock NIBP measurement: cuff pressure runs up (INFLATING) then a result shows. */
+    val nibpPhase: NibpPhase = NibpPhase.IDLE,
+    /** Cuff pressure (mmHg) shown while INFLATING. */
+    val nibpPressure: Int = 0,
+    /** Result systolic/diastolic/pulse (0 = none yet). */
+    val nibpSys: Int = 0,
+    val nibpDia: Int = 0,
+    val nibpPulse: Int = 0,
+    /** Live vital numbers tick while true (0 / 0.0 render as "---"). */
+    val monitoring: Boolean = false,
+    val hr: Int = 0,
+    val spo2: Int = 0,
+    val awRr: Int = 0,
+    val tempC: Double = 0.0,
     /** Full-black overlay shown for 2s after a confirmed power off. */
     val powerOffBlackout: Boolean = false,
     val cuffDialogVisible: Boolean = false,
@@ -77,14 +106,15 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
     /** Callback armed by the confirm gate; fired by [onConfirmAccepted]. */
     private var pendingConfirm: (() -> Unit)? = null
     private var nibpJob: Job? = null
+    private var monitoringJob: Job? = null
     private var blackoutJob: Job? = null
 
     private val dispatcher = CommandDispatcher(
         MonitorCallbacks(
-            onStartBpAdult = ::startNibpMeasuring,
-            onStartBpAdultFat = ::startNibpMeasuring,
-            onStartBpTeen = ::startNibpMeasuring,
-            onStartBpInfant = ::startNibpMeasuring,
+            onStartBpAdult = { startBpMeasurement(BpMode.ADULT) },
+            onStartBpAdultFat = { startBpMeasurement(BpMode.ADULT_FAT) },
+            onStartBpTeen = { startBpMeasurement(BpMode.TEEN) },
+            onStartBpInfant = { startBpMeasurement(BpMode.INFANT) },
             onCuffSize = { _uiState.update { it.copy(cuffDialogVisible = true) } },
             onRrToggle = { _uiState.update { it.copy(rrOn = !it.rrOn) } },
             onEkgToggle = { _uiState.update { it.copy(ekgOn = !it.ekgOn) } },
@@ -236,14 +266,69 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------- button effects ---
 
-    private fun startNibpMeasuring() {
+    /**
+     * Mock NIBP measurement that feels like the real device: the cuff pressure
+     * runs UP (INFLATING) then settles to a plausible reading for the selected
+     * patient mode, and the live vital numbers start ticking. Not real data —
+     * this is a demo mock (see the disclaimer in the app spec).
+     */
+    private fun startBpMeasurement(mode: BpMode) {
         nibpJob?.cancel()
-        _uiState.update { it.copy(nibpMeasuring = true) }
+        startMonitoring()
         nibpJob = viewModelScope.launch {
-            delay(NIBP_MEASURING_MS)
-            _uiState.update { it.copy(nibpMeasuring = false) }
+            _uiState.update {
+                it.copy(nibpPhase = NibpPhase.INFLATING, nibpSys = 0, nibpDia = 0, nibpPressure = 0)
+            }
+            // Cuff inflation: pressure climbs toward the mode's peak.
+            for (i in 1..INFLATE_STEPS) {
+                val p = (mode.inflatePeak * i / INFLATE_STEPS) + Random.nextInt(-2, 3)
+                _uiState.update { it.copy(nibpPressure = p.coerceAtLeast(0)) }
+                delay(INFLATE_STEP_MS)
+            }
+            delay(300) // brief settle while "reading"
+            val pulse = mode.pulseRange.random()
+            _uiState.update {
+                it.copy(
+                    nibpPhase = NibpPhase.RESULT,
+                    nibpSys = mode.sysRange.random(),
+                    nibpDia = mode.diaRange.random(),
+                    nibpPulse = pulse,
+                    hr = pulse,
+                )
+            }
         }
     }
+
+    /** Start the live-vitals ticker (HR/SpO2/awRR/T) once; idempotent. */
+    private fun startMonitoring() {
+        if (monitoringJob?.isActive == true) return
+        _uiState.update {
+            it.copy(
+                monitoring = true,
+                hr = if (it.hr == 0) 74 else it.hr,
+                spo2 = 98,
+                awRr = 17,
+                tempC = 36.8,
+            )
+        }
+        monitoringJob = viewModelScope.launch {
+            while (isActive) {
+                delay(VITALS_TICK_MS)
+                _uiState.update {
+                    it.copy(
+                        hr = wander(it.hr, 58, 112, 2),
+                        spo2 = wander(it.spo2, 95, 99, 1),
+                        awRr = wander(it.awRr, 12, 22, 1),
+                        tempC = wander((it.tempC * 10).toInt(), 363, 373, 1) / 10.0,
+                    )
+                }
+            }
+        }
+    }
+
+    /** Small clamped random walk for a live vital value. */
+    private fun wander(value: Int, lo: Int, hi: Int, step: Int): Int =
+        (value + Random.nextInt(-step, step + 1)).coerceIn(lo, hi)
 
     private fun performPowerOff() {
         blackoutJob?.cancel()
@@ -309,7 +394,9 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
         const val TAG = "MonitorViewModel"
         const val GOLDEN_ASSET = "golden.wav"
         const val HEALTH_POLL_INTERVAL_MS = 10_000L
-        const val NIBP_MEASURING_MS = 5_000L
+        const val INFLATE_STEPS = 22
+        const val INFLATE_STEP_MS = 90L
+        const val VITALS_TICK_MS = 1_000L
         const val BLACKOUT_MS = 2_000L
 
         // User-facing voice-layer messages that are engine-independent

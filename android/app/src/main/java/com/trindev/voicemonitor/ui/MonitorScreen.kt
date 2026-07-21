@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.trindev.voicemonitor.state.HealthState
 import com.trindev.voicemonitor.state.MonitorUiState
+import com.trindev.voicemonitor.state.NibpPhase
 import com.trindev.voicemonitor.ui.theme.MonitorColors
 import com.trindev.voicemonitor.ui.theme.MonitorTheme
 import java.text.SimpleDateFormat
@@ -110,7 +111,7 @@ fun MonitorScreen(
                     .fillMaxHeight(),
             )
             VitalTilesColumn(
-                nibpMeasuring = uiState.nibpMeasuring,
+                uiState = uiState,
                 modifier = Modifier
                     .weight(0.26f)
                     .fillMaxHeight(),
@@ -298,12 +299,12 @@ private fun WaveformArea(modifier: Modifier = Modifier) {
 
 @Composable
 private fun VitalTilesColumn(
-    nibpMeasuring: Boolean,
+    uiState: MonitorUiState,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.padding(horizontal = 2.dp)) {
         NibpTile(
-            measuring = nibpMeasuring,
+            uiState = uiState,
             modifier = Modifier
                 .weight(1.35f)
                 .fillMaxWidth(),
@@ -312,6 +313,8 @@ private fun VitalTilesColumn(
             label = "HR(bpm)",
             labelColor = MonitorColors.HrGreen,
             unit = "/min",
+            value = if (uiState.hr > 0) "${uiState.hr}" else "---",
+            valueColor = MonitorColors.HrGreen,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
@@ -320,6 +323,8 @@ private fun VitalTilesColumn(
             label = "SpO2(%)",
             labelColor = MonitorColors.SpO2Cyan,
             unit = null,
+            value = if (uiState.spo2 > 0) "${uiState.spo2}" else "---",
+            valueColor = MonitorColors.SpO2Cyan,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
@@ -328,6 +333,8 @@ private fun VitalTilesColumn(
             label = "awRR(bpm)",
             labelColor = MonitorColors.AwRrYellow,
             unit = "/min",
+            value = if (uiState.awRr > 0) "${uiState.awRr}" else "---",
+            valueColor = MonitorColors.AwRrYellow,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
@@ -336,6 +343,8 @@ private fun VitalTilesColumn(
             label = "T(°C)",
             labelColor = MonitorColors.TempOrange,
             unit = null,
+            value = if (uiState.tempC > 0.0) String.format(Locale.US, "%.1f", uiState.tempC) else "---",
+            valueColor = MonitorColors.TempOrange,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
@@ -345,7 +354,7 @@ private fun VitalTilesColumn(
 
 @Composable
 private fun NibpTile(
-    measuring: Boolean,
+    uiState: MonitorUiState,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -381,16 +390,36 @@ private fun NibpTile(
                 .fillMaxWidth(),
             contentAlignment = Alignment.Center,
         ) {
-            if (measuring) {
-                // Mock measuring state (~5s, driven by the ViewModel) after any Start BP.
-                Text(
-                    text = "กำลังวัด...",
-                    color = Color.White,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            } else {
-                Text(
+            when (uiState.nibpPhase) {
+                NibpPhase.INFLATING -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    // Cuff pressure running up — the "เลขวิ่ง" while measuring.
+                    Text(
+                        text = "${uiState.nibpPressure}",
+                        color = MonitorColors.NibpRed,
+                        fontSize = 40.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "กำลังวัด...",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                    )
+                }
+                NibpPhase.RESULT -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "${uiState.nibpSys} / ${uiState.nibpDia}",
+                        color = Color.White,
+                        fontSize = 32.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "PR ${uiState.nibpPulse}",
+                        color = MonitorColors.NibpRed,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                NibpPhase.IDLE -> Text(
                     text = "--- / ---",
                     color = Color.White,
                     fontSize = 30.sp,
@@ -408,6 +437,7 @@ private fun VitalTile(
     unit: String?,
     modifier: Modifier = Modifier,
     value: String = "---",
+    valueColor: Color = Color.White,
 ) {
     Column(
         modifier = modifier
@@ -441,7 +471,7 @@ private fun VitalTile(
         ) {
             Text(
                 text = value,
-                color = Color.White,
+                color = valueColor,
                 fontSize = 28.sp,
                 fontWeight = FontWeight.Bold,
             )
