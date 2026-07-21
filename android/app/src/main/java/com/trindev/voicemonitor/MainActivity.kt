@@ -58,7 +58,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             MonitorTheme {
-                MonitorApp(requestRecordPermission = ::ensureRecordPermission)
+                MonitorApp(
+                    requestRecordPermission = ::ensureRecordPermission,
+                    // Confirmed power off closes the app (and removes it from recents).
+                    onExit = { finishAndRemoveTask() },
+                )
                 if (showPermissionSettingsDialog.value) {
                     RecordPermissionSettingsDialog(
                         onOpenAppSettings = {

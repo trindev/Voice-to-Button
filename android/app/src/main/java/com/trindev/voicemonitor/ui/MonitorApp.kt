@@ -33,13 +33,22 @@ import kotlinx.coroutines.launch
  * @param requestRecordPermission gate for the first PTT press. Must invoke its callback
  * synchronously when RECORD_AUDIO is already granted, and must NOT invoke it (only ask
  * for the permission) otherwise. Defaults to a pass-through for previews/tests.
+ * @param onExit called after a confirmed power off so the host can close the app.
  */
 @Composable
-fun MonitorApp(requestRecordPermission: (onGranted: () -> Unit) -> Unit = { grant -> grant() }) {
+fun MonitorApp(
+    requestRecordPermission: (onGranted: () -> Unit) -> Unit = { grant -> grant() },
+    onExit: () -> Unit = {},
+) {
     val viewModel: MonitorViewModel = viewModel()
     val uiState by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    // A confirmed power off closes the app for real (after the blackout fade).
+    LaunchedEffect(Unit) {
+        viewModel.exitEvents.collect { onExit() }
+    }
 
     // One-shot snackbar: consume the message immediately, then show it from an
     // independent scope so clearing the state does not cancel the presentation.
@@ -89,7 +98,7 @@ fun MonitorApp(requestRecordPermission: (onGranted: () -> Unit) -> Unit = { gran
                             viewModel.onPttReleased()
                         }
                     },
-                    onReplay = viewModel::onReplayGolden,
+                    onReset = viewModel::onReset,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(start = 24.dp, bottom = 64.dp),
