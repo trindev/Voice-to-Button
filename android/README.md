@@ -5,6 +5,19 @@
 - สเปคฉบับเต็ม: [../docs/android-app-spec.md](../docs/android-app-spec.md)
 - คู่มือผู้ใช้ (ไทย มี screenshot + วิธี config): [../docs/user-manual.html](../docs/user-manual.html)
 - API contract: [../docs/api-contract.md](../docs/api-contract.md)
+- เวอร์ชันออฟไลน์ (flavor `onDevice`): [../docs/android-ondevice.md](../docs/android-ondevice.md) · [ADR-0005](../docs/adr/0005-on-device-single-apk.md)
+
+## สอง flavor: cloud / onDevice
+
+แอพ build ได้ **2 flavor จากโค้ดชุดเดียว** (UI + `CommandDispatcher` + confirm gate ใช้ร่วมกันผ่าน seam `VoiceEngine`) — ต่างกันเฉพาะชั้น STT + intent:
+
+| flavor | STT + intent | ต้องมี backend? | ขนาด APK | applicationId |
+|---|---|---|---|---|
+| **cloud** (เดิม, default) | ส่ง WAV ไป `voice-api` (`POST /v1/command`) | ใช่ | ~9MB | `com.trindev.voicemonitor` |
+| **onDevice** (ใหม่) | whisper (sherpa-onnx) + matcher พอร์ต Kotlin **ในเครื่อง** | **ไม่** — ออฟไลน์ล้วน, ลบ `INTERNET` permission | ~476MB | `com.trindev.voicemonitor.ondevice` |
+
+`applicationId` ต่างกัน (onDevice เติม suffix `.ondevice`) จึง **ติดตั้งคู่กันบนเครื่องเดียวได้**
+รายละเอียด build/limitations ของ onDevice ดู [../docs/android-ondevice.md](../docs/android-ondevice.md)
 
 ## Prerequisites (build แบบ headless — ไม่ต้องใช้ Android Studio)
 
@@ -34,24 +47,36 @@ export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
 
 ## Build / Test / Install
 
-รันจากโฟลเดอร์ `android/`:
+รันจากโฟลเดอร์ `android/`. เมื่อมี 2 flavor แล้ว **ทุก task ต่อท้ายด้วยชื่อ flavor** (`Cloud` / `OnDevice`) — ไม่มี `assembleDebug` แบบไม่ระบุ flavor ให้ install/test อีก:
 
 ```bash
-./gradlew assembleDebug       # build APK
-./gradlew testDebugUnitTest   # unit tests (29 เคส: dispatch/net/voice)
-./gradlew installDebug        # build + install ลงอุปกรณ์/emulator ที่ต่ออยู่
+# --- cloud flavor (เดิม เล็ก ต้องมี backend) ---
+./gradlew assembleCloudDebug        # build APK cloud
+./gradlew testCloudDebugUnitTest    # unit tests (29 เคส: dispatch/net/voice)
+./gradlew installCloudDebug         # build + install ลงอุปกรณ์/emulator ที่ต่ออยู่
+
+# --- onDevice flavor (ออฟไลน์ล้วน ใหญ่) ---
+# ต้องดึง AAR + โมเดล (ไม่อยู่ใน git) ก่อน build ครั้งแรก — ดู ../docs/android-ondevice.md
+./gradlew assembleOnDeviceDebug     # build APK onDevice
+./gradlew testOnDeviceDebugUnitTest # unit tests (+16 เคส matcher port ในเครื่อง)
+./gradlew installOnDeviceDebug      # build + install
+
+# --- build ทั้งสอง flavor พร้อมกัน ---
+./gradlew assembleDebug             # = assembleCloudDebug + assembleOnDeviceDebug (onDevice ต้องดึง asset ไว้ก่อน)
 ```
 
-ตำแหน่ง APK ที่ build ได้ (~9.7MB):
+ตำแหน่ง APK ที่ build ได้ (แยกโฟลเดอร์ตาม flavor):
 
 ```
-android/app/build/outputs/apk/debug/app-debug.apk
+android/app/build/outputs/apk/cloud/debug/app-cloud-debug.apk         # ~9MB
+android/app/build/outputs/apk/onDevice/debug/app-onDevice-debug.apk   # ~476MB (ฝังโมเดล whisper)
 ```
 
-ติดตั้ง APK ที่ build ไว้แล้วโดยไม่ build ใหม่:
+ติดตั้ง APK ที่ build ไว้แล้วโดยไม่ build ใหม่ (คนละ applicationId ติดตั้งคู่กันได้):
 
 ```bash
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/cloud/debug/app-cloud-debug.apk
+adb install -r app/build/outputs/apk/onDevice/debug/app-onDevice-debug.apk
 ```
 
 ## เชื่อมแอพกับ backend (เลือก 1 ใน 3 ทาง)

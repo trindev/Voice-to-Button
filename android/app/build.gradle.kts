@@ -27,6 +27,31 @@ android {
         }
     }
 
+    // Two ways to run the same UI/dispatcher:
+    //   cloud    -> posts audio to the voice-api backend (small APK, ~10MB)
+    //   onDevice -> fully offline whisper + Kotlin matcher, model bundled in
+    //               assets (single self-contained APK, large; no network)
+    flavorDimensions += "engine"
+    productFlavors {
+        create("cloud") {
+            dimension = "engine"
+        }
+        create("onDevice") {
+            dimension = "engine"
+            applicationIdSuffix = ".ondevice" // installs side-by-side with cloud
+            versionNameSuffix = "-ondevice"
+            // Real tablets + Apple-silicon emulator are arm64-v8a; x86_64 covers
+            // Intel emulators. Restricting ABIs keeps the (already large) APK down.
+            ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        }
+    }
+
+    // ONNX model weights are already compressed; storing them uncompressed keeps
+    // the APK the same size while letting the runtime read them faster.
+    androidResources {
+        noCompress += "onnx"
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -52,6 +77,10 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("androidx.core:core-ktx:1.15.0")
+
+    // On-device flavor only: sherpa-onnx (offline whisper). Vendored AAR
+    // (not on Maven Central); fetch with scripts/fetch-ondevice-assets.sh.
+    "onDeviceImplementation"(files("libs/sherpa-onnx-1.13.4.aar"))
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
