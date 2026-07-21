@@ -1,5 +1,11 @@
 package com.trindev.voicemonitor.ui
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,7 +59,9 @@ import com.trindev.voicemonitor.ui.theme.MonitorTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.sin
 
 // Exact action targets from the API contract / backend/intents.yaml — do not rename.
@@ -106,6 +115,7 @@ fun MonitorScreen(
                 .fillMaxWidth(),
         ) {
             WaveformArea(
+                uiState = uiState,
                 modifier = Modifier
                     .weight(0.56f)
                     .fillMaxHeight(),
@@ -258,7 +268,13 @@ private fun HealthChip(
 // ---------------------------------------------------------------------------
 
 @Composable
-private fun WaveformArea(modifier: Modifier = Modifier) {
+private fun WaveformArea(
+    uiState: MonitorUiState,
+    modifier: Modifier = Modifier,
+) {
+    // Waveforms scroll only while a measurement is active (monitoring); the ECG and
+    // respiration traces additionally follow the EKG/RR toggles so a voice command
+    // like "ปิดอีเคจี" visibly flatlines that trace.
     Column(
         modifier = modifier
             .padding(1.dp)
@@ -270,6 +286,14 @@ private fun WaveformArea(modifier: Modifier = Modifier) {
                 .weight(1f)
                 .fillMaxWidth(),
         ) {
+            ScrollingWave(
+                waveFn = ::plethWave,
+                color = MonitorColors.SpO2Cyan,
+                active = uiState.monitoring,
+                cyclesPerWidth = 4f,
+                periodMs = 3600,
+                modifier = Modifier.fillMaxSize(),
+            )
             Text(
                 text = "SpO2/PR",
                 color = Color.White,
@@ -283,15 +307,118 @@ private fun WaveformArea(modifier: Modifier = Modifier) {
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-        )
+        ) {
+            ScrollingWave(
+                waveFn = ::ecgWave,
+                color = MonitorColors.HrGreen,
+                active = uiState.monitoring && uiState.ekgOn,
+                cyclesPerWidth = 4f,
+                periodMs = 4200,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         HorizontalDivider(color = MonitorColors.ThinDivider, thickness = 1.dp)
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-        )
+        ) {
+            ScrollingWave(
+                waveFn = ::respWave,
+                color = MonitorColors.AwRrYellow,
+                active = uiState.monitoring && uiState.rrOn,
+                cyclesPerWidth = 1.5f,
+                periodMs = 6000,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
 }
+
+/**
+ * A continuously scrolling waveform trace. [waveFn] maps a phase in 0..1 (position
+ * within one period) to an amplitude in -1..1. When [active] is false a flat baseline
+ * is drawn (probe/lead "off"). Mock visuals only.
+ */
+@Composable
+private fun ScrollingWave(
+    waveFn: (Float) -> Float,
+    color: Color,
+    active: Boolean,
+    cyclesPerWidth: Float,
+    periodMs: Int,
+    modifier: Modifier = Modifier,
+) {
+    val transition = rememberInfiniteTransition(label = "wave")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = periodMs, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "wavePhase",
+    )
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val midY = h * 0.5f
+        if (!active || w <= 0f) {
+            drawLine(
+                color = color.copy(alpha = 0.35f),
+                start = Offset(0f, midY),
+                end = Offset(w, midY),
+                strokeWidth = 2.5f,
+            )
+            return@Canvas
+        }
+        val period = w / cyclesPerWidth
+        val shift = phase * period
+        val amp = h * 0.36f
+        val path = Path()
+        var x = 0f
+        var started = false
+        while (x <= w) {
+            val local = (((x + shift) % period) + period) % period / period
+            val y = midY - waveFn(local) * amp
+            if (!started) {
+                path.moveTo(x, y)
+                started = true
+            } else {
+                path.lineTo(x, y)
+            }
+            x += 2f
+        }
+        drawPath(path = path, color = color, style = Stroke(width = 3f, cap = StrokeCap.Round))
+    }
+}
+
+// --- Waveform shapes (t in 0..1 within one period -> amplitude -1..1) ---------
+
+private fun gauss(t: Float, mu: Double, sigma: Double): Float {
+    val z = (t - mu) / sigma
+    return exp(-z * z / 2.0).toFloat()
+}
+
+/** Photoplethysmograph: fast systolic upstroke + dicrotic bump, slow decay. */
+private fun plethWave(t: Float): Float {
+    val main = gauss(t, 0.18, 0.10)
+    val dicrotic = 0.35f * gauss(t, 0.44, 0.09)
+    return ((main + dicrotic) * 1.3f - 0.45f).coerceIn(-1f, 1f)
+}
+
+/** ECG: flat baseline with a P wave, a sharp QRS complex, and a T wave. */
+private fun ecgWave(t: Float): Float {
+    val p = 0.12f * gauss(t, 0.16, 0.03)
+    val q = -0.18f * gauss(t, 0.38, 0.012)
+    val r = 1.0f * gauss(t, 0.42, 0.012)
+    val s = -0.30f * gauss(t, 0.46, 0.014)
+    val tw = 0.22f * gauss(t, 0.62, 0.045)
+    return (p + q + r + s + tw).coerceIn(-1f, 1f)
+}
+
+/** Respiration: slow smooth sine. */
+private fun respWave(t: Float): Float = (sin(t * 2.0 * PI) * 0.8).toFloat()
 
 // ---------------------------------------------------------------------------
 // Vital tiles column (middle-right)

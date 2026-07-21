@@ -17,8 +17,11 @@ import com.trindev.voicemonitor.voice.WavCodec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -102,6 +105,10 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _uiState = MutableStateFlow(MonitorUiState())
     val uiState: StateFlow<MonitorUiState> = _uiState.asStateFlow()
+
+    /** Emitted after a confirmed power off so the Activity can close the app. */
+    private val _exitEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val exitEvents: SharedFlow<Unit> = _exitEvents.asSharedFlow()
 
     /** Callback armed by the confirm gate; fired by [onConfirmAccepted]. */
     private var pendingConfirm: (() -> Unit)? = null
@@ -334,8 +341,33 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
         blackoutJob?.cancel()
         _uiState.update { it.copy(powerOffBlackout = true) }
         blackoutJob = viewModelScope.launch {
+            // Mock "powering off" fade, then actually close the app for real.
             delay(BLACKOUT_MS)
-            _uiState.update { it.copy(powerOffBlackout = false) }
+            _exitEvents.tryEmit(Unit)
+        }
+    }
+
+    /**
+     * Clear the mock measurement back to the idle "---" state and stop the
+     * live vitals/waveforms (replaces the old Replay button).
+     */
+    fun onReset() {
+        nibpJob?.cancel()
+        monitoringJob?.cancel()
+        _uiState.update {
+            it.copy(
+                nibpPhase = NibpPhase.IDLE,
+                nibpPressure = 0,
+                nibpSys = 0,
+                nibpDia = 0,
+                nibpPulse = 0,
+                monitoring = false,
+                hr = 0,
+                spo2 = 0,
+                awRr = 0,
+                tempC = 0.0,
+                lastResult = null,
+            )
         }
     }
 
@@ -397,7 +429,7 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
         const val INFLATE_STEPS = 22
         const val INFLATE_STEP_MS = 90L
         const val VITALS_TICK_MS = 1_000L
-        const val BLACKOUT_MS = 2_000L
+        const val BLACKOUT_MS = 1_500L
 
         // User-facing voice-layer messages that are engine-independent
         // (Thai per spec sections 3.1, 4.4). Engine-specific errors (network,

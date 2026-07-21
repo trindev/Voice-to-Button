@@ -54,7 +54,7 @@ import java.util.Locale
 
 /**
  * Voice control layer floating over the waveform area: last-result overlay panel,
- * Replay button (golden WAV) and the push-to-talk FAB (spec §3.1–§3.4).
+ * Reset button (clears the mock measurement) and the push-to-talk FAB (spec §3.1–§3.4).
  */
 @Composable
 fun VoiceOverlay(
@@ -63,7 +63,7 @@ fun VoiceOverlay(
     lastResult: VoiceResult?,
     onPttPressed: () -> Unit,
     onPttReleased: () -> Unit,
-    onReplay: () -> Unit,
+    onReset: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier, horizontalAlignment = Alignment.Start) {
@@ -75,9 +75,9 @@ fun VoiceOverlay(
             Spacer(modifier = Modifier.height(14.dp))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ReplayButton(
+            ResetButton(
                 enabled = !sending && !recording,
-                onReplay = onReplay,
+                onReset = onReset,
             )
             Spacer(modifier = Modifier.width(20.dp))
             PttFab(
@@ -250,16 +250,16 @@ private fun MicGlyph(
 }
 
 // ---------------------------------------------------------------------------
-// Replay (golden WAV) button
+// Reset button — clears the mock measurement back to "---"
 // ---------------------------------------------------------------------------
 
 @Composable
-private fun ReplayButton(
+private fun ResetButton(
     enabled: Boolean,
-    onReplay: () -> Unit,
+    onReset: () -> Unit,
 ) {
     OutlinedButton(
-        onClick = onReplay,
+        onClick = onReset,
         enabled = enabled,
         shape = RoundedCornerShape(8.dp),
         border = BorderStroke(
@@ -271,7 +271,7 @@ private fun ReplayButton(
             disabledContentColor = Color.White.copy(alpha = 0.35f),
         ),
     ) {
-        Text(text = "Replay", fontSize = 14.sp)
+        Text(text = "Reset", fontSize = 14.sp)
     }
 }
 
