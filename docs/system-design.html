@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Voice-to-Button — เอกสารออกแบบระบบและคู่มือ (v0.4.0)</title>
+<title>Voice-to-Button — เอกสารออกแบบระบบและคู่มือ (v0.5.0)</title>
 </head>
 <body>
 <style>
@@ -205,9 +205,9 @@
     <span class="dot" aria-hidden="true"></span>
     <span class="sys">Voice&#8209;to&#8209;Button&nbsp;· System Document</span>
     <span class="spacer"></span>
-    <span class="chip on">v0.4.0</span>
+    <span class="chip on">v0.5.0</span>
     <span class="chip">on&#8209;device + cloud</span>
-    <span class="chip">2026&#8209;07&#8209;21</span>
+    <span class="chip">2026&#8209;07&#8209;22</span>
   </div>
 </div>
 
@@ -274,6 +274,12 @@
             <span class="ttl">Intent Matcher</span>
             <span class="dsc">คาดเดาเจตนา → action{type,target,confirm}</span>
           </div>
+          <div class="conn"><span class="cl">ผล engine</span><span class="ln"></span></div>
+          <div class="node safe">
+            <span class="lab">Alias · v0.5.0</span>
+            <span class="ttl">Custom Alias</span>
+            <span class="dsc">วลีที่ผู้ใช้ตั้งเอง — exact match ทั้งประโยคเท่านั้น</span>
+          </div>
           <div class="conn"><span class="cl">action</span><span class="ln"></span></div>
           <div class="node out">
             <span class="lab">Output</span>
@@ -282,10 +288,20 @@
           </div>
         </div>
       </div>
+      <div class="conn down" style="margin:6px auto 0; width:64px"><span class="cl">region binding</span><span class="ln"></span></div>
+      <div style="display:flex; justify-content:center">
+        <div class="node out" style="max-width:300px">
+          <span class="lab">Output · v0.5.0</span>
+          <span class="ttl">Gesture Injection</span>
+          <span class="dsc">วลีที่ผูกกับพื้นที่ที่วาดเอง → ฉีด MotionEvent จริง (ผ่าน InjectionGuard) — ดูข้อ 07</span>
+        </div>
+      </div>
       <p class="sub" style="margin:16px 0 0; font-size:.86rem">
         ชั้น AI (กรอบสีฟ้าเข้ม) คือหัวใจของระบบและเป็นส่วนที่เอกสารนี้เน้นอธิบาย — ดูข้อ 03.
         องค์ประกอบทั้งหมดถูกออกแบบให้ชั้น AI ย้ายไปอยู่ที่ไหนก็ได้ผ่าน interface เดียว
         (<code>SttEngine</code> / <code>VoiceEngine</code>) จึงมีทั้งโหมด cloud และ on‑device (ดูข้อ 04).
+        ตั้งแต่ v0.5.0 มีชั้น <strong>Custom Alias</strong> คั่นระหว่างผลของ engine กับ dispatcher —
+        วลีที่ผู้ใช้ตั้งเองจับแบบ exact เท่านั้น และเส้นทาง region แยกไปฉีด gesture จริง (ดูข้อ 07).
       </p>
     </div>
   </section>
@@ -437,14 +453,89 @@
         </tbody>
       </table>
     </div>
+    <p>นอกจากชุดมาตรฐานนี้ ผู้ใช้ยังเพิ่มวลีของตัวเองต่อเครื่องได้จากหน้าแอพ
+    (ผูกกับปุ่มหรือพื้นที่ที่วาดเอง) — ดูข้อ 07.</p>
   </section>
 
   <!-- 7 -->
+  <section id="custom">
+    <h2><span class="num">07</span> ชั้นคำสั่งที่ผู้ใช้ตั้งเอง (Custom Command Mapping)</h2>
+    <p class="sub">ใหม่ใน v0.5.0 — ผูก “คำพูดของตัวเอง” กับปุ่มหรือพื้นที่ที่วาดเองจากหน้าแอพ โดยไม่แก้ registry / ไม่ build ใหม่ (ADR‑0006)</p>
+
+    <p>เข้าจากไอคอน ⚙ → <strong>“ตั้งค่าคำสั่งเสียง”</strong>. ผลอยู่เฉพาะเครื่องนั้น (SharedPreferences)
+    ทำงานเหมือนกันทั้ง flavor cloud และ on‑device และ<strong>ไม่แตะ backend / API contract แม้แต่บรรทัดเดียว</strong>.
+    วิธีใช้ทีละขั้นดู <code>docs/command-config.md</code>.</p>
+
+    <div class="cols">
+      <div class="col">
+        <h4><span class="swatch" style="background:var(--hr)"></span> ผูกกับปุ่ม <span class="tag">button binding</span></h4>
+        <p style="color:var(--muted); font-size:.9rem; margin:.4em 0">วลีติด → dispatch action จาก <code>IntentCatalog</code> (mirror ของ contract ทั้ง 9 intents) ผ่าน CommandDispatcher เดิม</p>
+        <ul>
+          <li>เส้นทางเดียวกับคำสั่งมาตรฐาน (overlay + เสียงทวน)</li>
+          <li>confirm gate คงเดิมผ่าน catalog — <code>POWER_OFF</code> ยัง confirm=true</li>
+        </ul>
+      </div>
+      <div class="col">
+        <h4><span class="swatch" style="background:var(--temp)"></span> วาดพื้นที่เอง <span class="tag">region binding</span></h4>
+        <p style="color:var(--muted); font-size:.9rem; margin:.4em 0">วลีติด → ฉีด <code>MotionEvent</code> จริงตรงกลางพื้นที่ — “จิ้มจอแทนนิ้ว”</p>
+        <ul>
+          <li>ท่าทาง: แตะ (tap) · แตะสองครั้ง (double tap) · กดค้าง (long press)</li>
+          <li>UI ใต้จุดฉีดตอบสนองเหมือนนิ้วกดจริง — จิ้มโดนปุ่ม OFF ก็ยังขึ้น dialog ยืนยัน</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="diagram">
+      <p class="cap">แผนภาพที่ 4 · alias pass แบบ exact match บนผลของ engine</p>
+      <div class="scroll">
+        <div class="flow">
+          <div class="node in"><span class="lab">Input</span><span class="ttl">ผลของ engine</span><span class="dsc">transcript จาก STT + intent จาก matcher (matcher ไม่ถูกแก้)</span></div>
+          <div class="conn"><span class="cl">normalize</span><span class="ln"></span></div>
+          <div class="node safe"><span class="lab">Custom Alias</span><span class="ttl">เทียบ exact เท่านั้น</span><span class="dsc">ทั้งประโยคเป๊ะกับวลีที่ผู้ใช้ตั้ง — ไม่ fuzzy · ไม่ substring</span></div>
+          <div class="conn"><span class="cl">button binding</span><span class="ln"></span></div>
+          <div class="node out"><span class="lab">กดปุ่ม</span><span class="ttl">CommandDispatcher</span><span class="dsc">conf 1.0 · confirm gate คงเดิม (OFF ยังต้องยืนยัน)</span></div>
+        </div>
+      </div>
+      <div class="conn down" style="margin:6px auto 0; width:64px"><span class="cl">region binding</span><span class="ln"></span></div>
+      <div class="scroll">
+        <div class="flow" style="justify-content:center">
+          <div class="node safe"><span class="lab">Safety gate</span><span class="ttl">InjectionGuard × 2 ชั้น</span><span class="dsc">เช็คตอนปล่อย event และก่อน MotionEvent ทุกตัว — dialog ค้าง / blackout / mapping mode = block</span></div>
+          <div class="conn"><span class="cl">อนุญาต</span><span class="ln"></span></div>
+          <div class="node out"><span class="lab">จิ้มจอแทนนิ้ว</span><span class="ttl">ฉีด MotionEvent จริง</span><span class="dsc">แตะ / แตะสองครั้ง / กดค้าง ที่กลางพื้นที่ + วงแหวน feedback</span></div>
+        </div>
+      </div>
+      <p class="sub" style="margin:16px 0 0; font-size:.86rem">
+        ไม่ตรงกับวลีใด → ผลของ engine ผ่านต่อตามเดิมโดยไม่ถูกแตะ (UNKNOWN ยังเป็น UNKNOWN) —
+        หลัก never‑guess‑press คงเดิมครบทุกข้อ. เมื่อถูก block ระบบแจ้ง “ปิดกล่องโต้ตอบก่อน แล้วลองใหม่”
+        โดยไม่อัพเดต overlay/ไม่พูดทวน; dialog ที่เด้งกลาง gesture (long press กินเวลาได้ ~800ms) →
+        กดที่ค้างอยู่ถูกจบด้วย <code>ACTION_CANCEL</code> แทน UP.
+      </p>
+    </div>
+
+    <h3>7.1 กติกาตอนบันทึกวลี (save‑time validation)</h3>
+    <p>เป็น pure logic มี unit test ใช้ทั้ง 2 binding — ปฏิเสธ: วลีสั้นเกิน (&lt;2 ตัวอักษรหลัง normalize) ·
+    วลีกำกวมทางการแพทย์ · วลีชนคำสั่งมาตรฐานของปุ่มอื่น · วลีซ้ำคำสั่งมาตรฐานของปุ่มเดียวกัน ·
+    วลีซ้ำ custom เดิม. สำหรับ region binding วลีชน builtin ใดๆ ถูกปฏิเสธทั้งหมด.</p>
+    <div class="note safe">
+      <p class="k">Class rule ความดันเด็ก (ADR‑0004)</p>
+      <p>กติกากำกวมทางการแพทย์ไม่ใช่แค่ blocklist ตายตัว: วลีที่ normalize แล้วมีคำกลุ่มความดัน
+      (ความดัน/บีพี/bp) ร่วมกับ “เด็ก” โดย<strong>ไม่มี</strong>ตัวขยายชี้ชัด (เด็กโต/เด็กเล็ก/ทารก/วัยรุ่น)
+      → ปฏิเสธทั้ง class (<code>CustomCommands.isAmbiguousPediatricBp</code>) — จับ variant เช่น
+      “บีพีของเด็ก” ที่รายการตายตัวจับไม่ได้.</p>
+    </div>
+
+    <h3>7.2 ฐานพิกัดเดียวทั้งวาดและฉีด</h3>
+    <p>พื้นที่เก็บเป็นสัดส่วน (%) ของ <strong>Compose root</strong> และตอนฉีดแปลงเป็นพิกัด window ผ่าน
+    <code>LayoutCoordinates.localToWindow</code> ใน Compose เอง — ไม่คำนวณจากขนาด decorView
+    (บน Android 8–14 ที่มี navigation bar decor จะใหญ่กว่า content จุดฉีดจะคลาดจนเสี่ยงกดผิดปุ่ม).</p>
+  </section>
+
+  <!-- 8 -->
   <section id="manual">
-    <h2><span class="num">07</span> คู่มือระบบ</h2>
+    <h2><span class="num">08</span> คู่มือระบบ</h2>
     <p class="sub">ติดตั้ง ใช้งาน ปรับแต่ง และแก้ปัญหา</p>
 
-    <h3>7.1 ติดตั้งและรัน</h3>
+    <h3>8.1 ติดตั้งและรัน</h3>
     <p><strong>โหมด Cloud</strong> — ต้องมี Docker/OrbStack:</p>
     <pre class="code">make up            # start backend (whisper) — รอ health warm=true
 make smoke         # go/no-go end-to-end
@@ -454,16 +545,17 @@ make smoke         # go/no-go end-to-end
 cd android &amp;&amp; ./gradlew assembleOnDeviceDebug
 adb install -r app/build/outputs/apk/onDevice/debug/app-onDevice-debug.apk</pre>
 
-    <h3>7.2 การใช้งาน</h3>
+    <h3>8.2 การใช้งาน</h3>
     <ul class="clean">
       <li>รอ health chip มุมขวาบนเป็น<strong>สีเขียว</strong> (เช่น <code>on-device/whisper-small</code>)</li>
       <li><strong>กดปุ่ม Voice ค้าง → พูด → ปล่อย</strong> ระบบถอดเสียงแล้วกดปุ่มให้</li>
       <li><strong>เสียงทวนคำสั่ง</strong> — ระบบพูดทวนคำสั่งที่เข้าใจกลับให้ฟังด้วยเสียงไทยในเครื่อง (Android TTS แบบผู้ช่วยเสียง Siri/Google) ถ้าไม่เข้าใจจะพูด “ไม่เข้าใจคำสั่ง กรุณาพูดอีกครั้ง”</li>
+      <li><strong>ตั้งค่าคำสั่งเสียง</strong> — ไอคอน ⚙ → “ตั้งค่าคำสั่งเสียง” ผูกวลีของตัวเองกับปุ่มหรือพื้นที่ที่วาดเอง (ดูข้อ 07)</li>
       <li>ปุ่ม <strong>Reset</strong> เคลียร์ค่าที่วัด/กราฟกลับสถานะว่าง</li>
       <li>“ปิดเครื่อง” → dialog ยืนยัน → กด <strong>ยืนยัน</strong> เพื่อปิดแอพจริง</li>
     </ul>
 
-    <h3>7.3 การปรับแต่งชุดคำสั่ง (hot‑reload)</h3>
+    <h3>8.3 การปรับแต่งชุดคำสั่ง (hot‑reload)</h3>
     <p>แก้ <code>backend/intents.yaml</code> เซฟแล้วมีผลทันที (ไม่ต้อง restart). กติกาสำคัญ:</p>
     <ul class="clean">
       <li>อย่าใส่คำโดด/คำกว้างเป็น phrase หวังผลจับตรงตัว (matcher จะ gate ให้)</li>
@@ -472,7 +564,7 @@ adb install -r app/build/outputs/apk/onDevice/debug/app-onDevice-debug.apk</pre>
       <li>on‑device: คอมไพล์ registry ใหม่ด้วย <code>compile_intents.py</code> แล้ว build ใหม่</li>
     </ul>
 
-    <h3>7.4 แก้ปัญหาเบื้องต้น</h3>
+    <h3>8.4 แก้ปัญหาเบื้องต้น</h3>
     <div class="tbl-scroll">
       <table>
         <thead><tr><th>อาการ</th><th>สาเหตุ</th><th>วิธีแก้</th></tr></thead>
@@ -486,12 +578,12 @@ adb install -r app/build/outputs/apk/onDevice/debug/app-onDevice-debug.apk</pre>
     </div>
   </section>
 
-  <!-- 8 -->
+  <!-- 9 -->
   <section id="methodology">
-    <h2><span class="num">08</span> ระเบียบวิธีพัฒนาด้วยทีม AI Agent</h2>
+    <h2><span class="num">09</span> ระเบียบวิธีพัฒนาด้วยทีม AI Agent</h2>
     <p class="sub">โครงการนี้พัฒนาโดย AI agent (Claude) ทำหน้าที่ tech lead ประสานทีม sub‑agent เฉพาะทาง</p>
     <div class="diagram">
-      <p class="cap">แผนภาพที่ 4 · โครงสร้างทีมพัฒนาและกระบวนการส่งงาน</p>
+      <p class="cap">แผนภาพที่ 5 · โครงสร้างทีมพัฒนาและกระบวนการส่งงาน</p>
       <div class="scroll">
         <div class="flow">
           <div class="node ai"><span class="lab">Orchestrator</span><span class="ttl">Tech Lead (Claude)</span><span class="dsc">วางแผน · ตัดสินสถาปัตยกรรม · review · merge</span></div>
@@ -507,12 +599,13 @@ adb install -r app/build/outputs/apk/onDevice/debug/app-onDevice-debug.apk</pre>
     <p>การตัดสินใจเชิงสถาปัตยกรรมทุกข้อบันทึกเป็น <strong>ADR</strong> (Architecture Decision Record):
     ADR‑0001 single‑container backend · ADR‑0002 STT engine + hallucination gate ·
     ADR‑0003 intent matching + extendable‑stem guard · ADR‑0004 target = Patient Monitor ·
-    ADR‑0005 on‑device single‑APK. ทุกฟีเจอร์ผ่าน PR + review + Definition of Done ก่อน merge.</p>
+    ADR‑0005 on‑device single‑APK · ADR‑0006 in‑app custom command mapping.
+    ทุกฟีเจอร์ผ่าน PR + review + Definition of Done ก่อน merge.</p>
   </section>
 
-  <!-- 9 -->
+  <!-- 10 -->
   <section id="limits">
-    <h2><span class="num">09</span> ข้อจำกัดและแผนถัดไป</h2>
+    <h2><span class="num">10</span> ข้อจำกัดและแผนถัดไป</h2>
     <ul class="clean">
       <li><strong>ความแม่น STT on‑device</strong> — โมเดล Whisper multilingual ฟรีถอดไทยแม่นน้อยกว่า backend (ตัดสั้น/เพี้ยน) คำสั่งหลักใช้ได้ คำอื่นบางส่วนตกเป็น UNKNOWN แบบปลอดภัย</li>
       <li><strong>ทางแก้ความแม่น</strong> — whisper.cpp (รองรับ initial_prompt, decoder ไม่ตัดสั้น) หรือแปลงโมเดลไทย Thonburian → ONNX/ggml; วัดผลด้วย eval corpus ชุดเดียวกับ Sprint 2</li>
@@ -521,17 +614,19 @@ adb install -r app/build/outputs/apk/onDevice/debug/app-onDevice-debug.apk</pre>
     </ul>
   </section>
 
-  <!-- 10 -->
+  <!-- 11 -->
   <section id="refs">
-    <h2><span class="num">10</span> อ้างอิงในคลังโค้ด</h2>
+    <h2><span class="num">11</span> อ้างอิงในคลังโค้ด</h2>
     <div class="tbl-scroll">
       <table>
         <thead><tr><th>หัวข้อ</th><th>ไฟล์</th></tr></thead>
         <tbody>
           <tr><td>สถาปัตยกรรม · module seams</td><td><code>docs/architecture.md</code></td></tr>
           <tr><td>API contract (source of truth)</td><td><code>docs/api-contract.md</code> · <code>docs/api/openapi.yaml</code></td></tr>
-          <tr><td>การตัดสินใจ (ADR 0001–0005)</td><td><code>docs/adr/</code></td></tr>
+          <tr><td>การตัดสินใจ (ADR 0001–0006)</td><td><code>docs/adr/</code></td></tr>
           <tr><td>คู่มือผู้ใช้ (มี screenshot)</td><td><code>docs/user-manual.html</code></td></tr>
+          <tr><td>ตั้งค่าคำสั่งเสียงในแอพ (วิธีใช้)</td><td><code>docs/command-config.md</code></td></tr>
+          <tr><td>ชั้น alias · validation · guard (client)</td><td><code>android/.../commands/</code> (<code>IntentCatalog</code> <code>CustomCommands</code> <code>InjectionGuard</code>)</td></tr>
           <tr><td>แอพออฟไลน์ on‑device</td><td><code>docs/android-ondevice.md</code></td></tr>
           <tr><td>ชุดคำสั่ง (registry)</td><td><code>backend/intents.yaml</code></td></tr>
           <tr><td>ตัวจับเจตนา (backend)</td><td><code>backend/app/intent/matcher.py</code></td></tr>
@@ -542,8 +637,8 @@ adb install -r app/build/outputs/apk/onDevice/debug/app-onDevice-debug.apk</pre>
     </div>
     <footer class="doc">
       <hr class="soft">
-      <p>Voice‑to‑Button MVP · เอกสารออกแบบระบบและคู่มือ · เวอร์ชันซอฟต์แวร์ v0.4.0 ·
-      จัดทำ 2026‑07‑21. เอกสารนี้อธิบายระบบสาธิตเพื่อพิสูจน์ความเป็นไปได้ ไม่ใช่เครื่องมือทางการแพทย์.</p>
+      <p>Voice‑to‑Button MVP · เอกสารออกแบบระบบและคู่มือ · เวอร์ชันซอฟต์แวร์ v0.5.0 ·
+      จัดทำ 2026‑07‑21 · ปรับปรุง 2026‑07‑22. เอกสารนี้อธิบายระบบสาธิตเพื่อพิสูจน์ความเป็นไปได้ ไม่ใช่เครื่องมือทางการแพทย์.</p>
     </footer>
   </section>
 
