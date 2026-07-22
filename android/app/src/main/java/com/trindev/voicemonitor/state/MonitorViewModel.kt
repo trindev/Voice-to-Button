@@ -4,13 +4,25 @@ import android.app.Application
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.trindev.voicemonitor.commands.CatalogEntry
+import com.trindev.voicemonitor.commands.CustomCommand
+import com.trindev.voicemonitor.commands.CustomCommandStore
+import com.trindev.voicemonitor.commands.CustomCommands
+import com.trindev.voicemonitor.commands.Gesture
+import com.trindev.voicemonitor.commands.InjectionGuard
+import com.trindev.voicemonitor.commands.IntentCatalog
+import com.trindev.voicemonitor.commands.SavedRegion
+import com.trindev.voicemonitor.commands.toActionDto
 import com.trindev.voicemonitor.dispatch.CommandDispatcher
 import com.trindev.voicemonitor.dispatch.MonitorCallbacks
 import com.trindev.voicemonitor.engine.EngineHealth
 import com.trindev.voicemonitor.engine.EngineOutcome
+import com.trindev.voicemonitor.engine.EngineResult
 import com.trindev.voicemonitor.engine.VoiceEngine
 import com.trindev.voicemonitor.engine.VoiceEngineFactory
 import com.trindev.voicemonitor.net.ActionDto
+import com.trindev.voicemonitor.ondevice.CompiledRegistry
+import com.trindev.voicemonitor.ondevice.ThaiText
 import com.trindev.voicemonitor.settings.SettingsStore
 import com.trindev.voicemonitor.voice.PttRecorder
 import com.trindev.voicemonitor.voice.SpeechFeedback
@@ -28,6 +40,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.UUID
 import kotlin.random.Random
 
 /** Per-mode mock NIBP ranges (typical values only — demo mock, not clinical). */
@@ -56,6 +69,12 @@ enum class HealthState { GREEN, YELLOW, RED }
 
 /** NIBP tile phase (mock live measurement). */
 enum class NibpPhase { IDLE, INFLATING, RESULT }
+
+/**
+ * One touch gesture to inject at a fraction-of-root-view point (a region
+ * binding fired). The Activity synthesizes the real MotionEvents.
+ */
+data class GestureEvent(val xPct: Float, val yPct: Float, val gesture: String)
 
 data class MonitorUiState(
     val rrOn: Boolean = true,
@@ -89,6 +108,27 @@ data class MonitorUiState(
     val healthDetail: String = "",
     val recording: Boolean = false,
     val sending: Boolean = false,
+    // --- custom command mapping mode (spec: in-app voice command mapping) ---
+    /** True while the "tap a button / draw a region, then bind a phrase" mode is active. */
+    val mappingMode: Boolean = false,
+    /** Non-null means the mapping dialog is open for this button target. */
+    val mappingTarget: String? = null,
+    /** Non-null means the region dialog is open for this drawn region. */
+    val mappingRegionId: String? = null,
+    /** True while the full-screen "drag to draw a region" overlay is up. */
+    val drawMode: Boolean = false,
+    /** Transcript captured by the mapping mic, prefilled into the dialog. */
+    val mappingCaptured: String? = null,
+    /** Validation / capture error shown in the mapping dialog. */
+    val mappingError: String? = null,
+    val mappingRecording: Boolean = false,
+    val mappingSending: Boolean = false,
+    /** User-defined aliases (mirrors [CustomCommandStore.commands]). */
+    val customCommands: List<CustomCommand> = emptyList(),
+    /** User-drawn regions (mirrors [CustomCommandStore.regions]). */
+    val customRegions: List<SavedRegion> = emptyList(),
+    /** Normalized builtin phrases per target, for the mapping dialog. */
+    val builtinPhrasesByTarget: Map<String, List<String>> = emptyMap(),
 )
 
 /**
@@ -104,6 +144,20 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
     private val engine: VoiceEngine = VoiceEngineFactory.create(app, settings)
     private val recorder = PttRecorder()
     private val speech = SpeechFeedback(app)
+    private val customStore = CustomCommandStore(app)
+
+    /**
+     * Normalization context for the custom-alias pass, loaded once from the
+     * compiled registry asset. Null until loaded (the registry is tiny and
+     * loads in ms); the alias pass simply passes through until then.
+     */
+    private data class AliasContext(
+        val particles: List<String>,
+        /** Every normalized builtin phrase (incl. gated) -> its target. */
+        val builtinByPhrase: Map<String, String>,
+    )
+
+    @Volatile private var aliasContext: AliasContext? = null
 
     private val _uiState = MutableStateFlow(MonitorUiState())
     val uiState: StateFlow<MonitorUiState> = _uiState.asStateFlow()
@@ -111,6 +165,10 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
     /** Emitted after a confirmed power off so the Activity can close the app. */
     private val _exitEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val exitEvents: SharedFlow<Unit> = _exitEvents.asSharedFlow()
+
+    /** Emitted when a region binding fires; the Activity injects the touch. */
+    private val _gestureEvents = MutableSharedFlow<GestureEvent>(extraBufferCapacity = 1)
+    val gestureEvents: SharedFlow<GestureEvent> = _gestureEvents.asSharedFlow()
 
     /** Callback armed by the confirm gate; fired by [onConfirmAccepted]. */
     private var pendingConfirm: (() -> Unit)? = null
@@ -147,6 +205,39 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
                 delay(HEALTH_POLL_INTERVAL_MS)
             }
         }
+        // Compiled registry: source of the particles + builtin phrases the
+        // custom-alias layer needs (both flavors bundle it in main assets).
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val json = getApplication<Application>().assets.open(REGISTRY_ASSET)
+                    .use { it.readBytes().toString(Charsets.UTF_8) }
+                val registry = CompiledRegistry.parse(json)
+                val byPhrase = mutableMapOf<String, String>()
+                val byTarget = mutableMapOf<String, MutableList<String>>()
+                for (intent in registry.intents) {
+                    val target = intent.action.target ?: continue
+                    for (phrase in intent.phrases) {
+                        byPhrase[phrase.text] = target
+                        byTarget.getOrPut(target) { mutableListOf() }.add(phrase.text)
+                    }
+                }
+                aliasContext = AliasContext(registry.particles, byPhrase)
+                _uiState.update { it.copy(builtinPhrasesByTarget = byTarget) }
+            } catch (t: Throwable) {
+                Log.w(TAG, "Failed to load $REGISTRY_ASSET; custom-alias pass disabled", t)
+            }
+        }
+        // Mirror the persisted custom commands + regions into the UI state.
+        viewModelScope.launch {
+            customStore.commands.collect { cmds ->
+                _uiState.update { it.copy(customCommands = cmds) }
+            }
+        }
+        viewModelScope.launch {
+            customStore.regions.collect { regions ->
+                _uiState.update { it.copy(customRegions = regions) }
+            }
+        }
     }
 
     // ---------------------------------------------------------------- PTT ---
@@ -154,6 +245,8 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
     fun onPttPressed() {
         val state = _uiState.value
         if (state.recording || state.sending) return
+        // Never fight the mapping mic over the single AudioRecord.
+        if (state.mappingRecording || state.mappingSending) return
         try {
             recorder.start()
             _uiState.update { it.copy(recording = true) }
@@ -221,23 +314,130 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
     private fun handleOutcome(outcome: EngineOutcome) {
         when (outcome) {
             is EngineOutcome.Ok -> {
-                val result = outcome.result
-                _uiState.update {
-                    it.copy(
-                        lastResult = VoiceResult(
-                            transcript = result.transcript,
-                            intent = result.intent,
-                            confidence = result.confidence,
-                            totalMs = result.totalMs,
-                        )
-                    )
+                if (_uiState.value.mappingMode) {
+                    // A main-PTT result racing into mapping mode (whisper
+                    // latency is 1–3s) must never press anything — mapping
+                    // mode is configuration, not operation.
+                    showSnackbar(MSG_MAPPING_BLOCKED)
+                    return
                 }
-                dispatcher.dispatch(result.action)
-                // Spoken read-back of the understood command (assistant-style).
-                speech.speak(spokenReadback(result.intent))
+                val engineResult = outcome.result
+                when (val alias = findAlias(engineResult.transcript)) {
+                    is AliasHit.Button -> dispatchButtonAlias(alias.entry, engineResult)
+                    is AliasHit.Region -> fireRegionAlias(alias.region, engineResult)
+                    null -> {
+                        // No alias: the engine result passes through unchanged
+                        // (UNKNOWN stays UNKNOWN — never-guess-press intact).
+                        _uiState.update {
+                            it.copy(
+                                lastResult = VoiceResult(
+                                    transcript = engineResult.transcript,
+                                    intent = engineResult.intent,
+                                    confidence = engineResult.confidence,
+                                    totalMs = engineResult.totalMs,
+                                )
+                            )
+                        }
+                        dispatcher.dispatch(engineResult.action)
+                        // Spoken read-back of the understood command (assistant-style).
+                        speech.speak(spokenReadback(engineResult.intent))
+                    }
+                }
             }
             is EngineOutcome.Error -> showSnackbar(outcome.message)
         }
+    }
+
+    /** Resolved custom-alias binding: a catalog button or a drawn region. */
+    private sealed interface AliasHit {
+        data class Button(val entry: CatalogEntry) : AliasHit
+        data class Region(val region: SavedRegion) : AliasHit
+    }
+
+    /**
+     * Custom-alias pass: fires only when the normalized transcript EXACTLY
+     * equals a stored custom phrase (whole string, never fuzzy/substring) —
+     * the user-explicit mapping wins over the engine intent. Returns null
+     * (pass-through) until the registry loads or when the binding's catalog
+     * entry / region no longer exists.
+     */
+    private fun findAlias(transcript: String): AliasHit? {
+        val ctx = aliasContext ?: return null
+        val normalized = ThaiText.normalizeInput(transcript, ctx.particles)
+        val hit = CustomCommands.match(normalized, customStore.commands.value) ?: return null
+        return when {
+            hit.target != null ->
+                IntentCatalog.byTarget(hit.target)?.let { AliasHit.Button(it) }
+            hit.regionId != null ->
+                customStore.regions.value.firstOrNull { it.id == hit.regionId }
+                    ?.let { AliasHit.Region(it) }
+            else -> null
+        }
+    }
+
+    /**
+     * Button binding: same overlay/dispatcher/TTS path as a builtin intent.
+     * Confirm gates are preserved through the catalog (power_off stays
+     * confirm=true and still shows its dialog).
+     */
+    private fun dispatchButtonAlias(entry: CatalogEntry, engineResult: EngineResult) {
+        _uiState.update {
+            it.copy(
+                lastResult = VoiceResult(
+                    transcript = engineResult.transcript,
+                    intent = entry.intentId,
+                    confidence = 1.0,
+                    totalMs = engineResult.totalMs,
+                )
+            )
+        }
+        dispatcher.dispatch(entry.toActionDto())
+        speech.speak(spokenReadback(entry.intentId))
+    }
+
+    /**
+     * Region binding: NOT dispatched — a real touch gesture is injected at the
+     * region's center instead, so whatever UI sits underneath reacts exactly
+     * as if a finger did it (including its own confirm dialogs).
+     *
+     * Injection guard (ADR-0006): never inject while a confirm dialog is up,
+     * during the power-off blackout, or in mapping mode — a synthetic touch
+     * could land on a dialog button. The user is asked to retry instead;
+     * TTS read-back only accompanies an actually injected gesture.
+     */
+    private fun fireRegionAlias(region: SavedRegion, engineResult: EngineResult) {
+        val state = _uiState.value
+        if (!InjectionGuard.allowed(
+                dialogVisible = state.confirmAction != null ||
+                    state.cuffDialogVisible || state.settingsVisible,
+                blackout = state.powerOffBlackout,
+                mappingMode = state.mappingMode,
+            )
+        ) {
+            // Blocked: only the snackbar — no overlay result, no TTS, nothing
+            // that could read as "the command ran" when no gesture fired.
+            showSnackbar(MSG_GESTURE_BLOCKED)
+            return
+        }
+        val gestureThai = Gesture.fromId(region.gesture).thaiLabel
+        _uiState.update {
+            it.copy(
+                lastResult = VoiceResult(
+                    transcript = engineResult.transcript,
+                    intent = "${region.label} ($gestureThai)",
+                    confidence = 1.0,
+                    totalMs = engineResult.totalMs,
+                )
+            )
+        }
+        _gestureEvents.tryEmit(
+            GestureEvent(
+                xPct = region.xPct + region.wPct / 2f,
+                yPct = region.yPct + region.hPct / 2f,
+                gesture = region.gesture,
+            )
+        )
+        speech.speak("$gestureThai ${region.label}")
     }
 
     /** Thai phrase spoken back to confirm the recognized command. */
@@ -262,6 +462,11 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
      * including the confirm gate for power_off (spec sections 1.5 / 4.2).
      */
     fun onButtonPressed(target: String) {
+        if (_uiState.value.mappingMode) {
+            // Mapping mode: a tap SELECTS the button to bind — never dispatches.
+            openMappingFor(target)
+            return
+        }
         val action = when (target) {
             "rr", "ekg", "o2s" -> ActionDto(type = "TOGGLE", target = target)
             "power_off" -> ActionDto(type = "PRESS", target = target, confirm = true)
@@ -287,6 +492,225 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
     fun onConfirmDismissed() {
         pendingConfirm = null
         _uiState.update { it.copy(confirmAction = null) }
+    }
+
+    // ------------------------------------------------- custom command mapping ---
+
+    /** Opens the "tap a button / draw a region, bind a phrase" mode (from Settings). */
+    fun enterMappingMode() {
+        _uiState.update { it.copy(mappingMode = true, settingsVisible = false) }
+    }
+
+    fun exitMappingMode() {
+        closeMappingSheet() // includes the orphan-region auto-delete
+        _uiState.update { it.copy(mappingMode = false, drawMode = false) }
+    }
+
+    /** Opens the mapping dialog for one button; only meaningful in mapping mode. */
+    fun openMappingFor(target: String) {
+        _uiState.update {
+            it.copy(
+                mappingTarget = target,
+                mappingRegionId = null,
+                mappingCaptured = null,
+                mappingError = null,
+            )
+        }
+    }
+
+    /** Opens the region dialog for one drawn region (tap on its chip). */
+    fun openRegionDialog(regionId: String) {
+        _uiState.update {
+            it.copy(
+                mappingRegionId = regionId,
+                mappingTarget = null,
+                mappingCaptured = null,
+                mappingError = null,
+            )
+        }
+    }
+
+    fun closeMappingSheet() {
+        // A region drawn but closed with zero phrases is useless — drop it.
+        val regionId = _uiState.value.mappingRegionId
+        if (regionId != null && customStore.commands.value.none { it.regionId == regionId }) {
+            customStore.removeRegion(regionId)
+        }
+        _uiState.update {
+            it.copy(
+                mappingTarget = null,
+                mappingRegionId = null,
+                mappingCaptured = null,
+                mappingError = null,
+            )
+        }
+    }
+
+    /** Clears the captured transcript once the dialog's text field consumed it. */
+    fun consumeMappingCaptured() {
+        _uiState.update { it.copy(mappingCaptured = null) }
+    }
+
+    // ---- drawn regions ----
+
+    fun startDrawMode() {
+        _uiState.update {
+            it.copy(drawMode = true, mappingTarget = null, mappingRegionId = null)
+        }
+    }
+
+    fun cancelDrawMode() {
+        _uiState.update { it.copy(drawMode = false) }
+    }
+
+    /**
+     * A rectangle was drawn (fractions of the root view): persist it with the
+     * next free "พื้นที่ N" label and a TAP default, then open its dialog so
+     * the user can bind phrases right away.
+     */
+    fun onRegionDrawn(xPct: Float, yPct: Float, wPct: Float, hPct: Float) {
+        val region = SavedRegion(
+            id = UUID.randomUUID().toString(),
+            label = "พื้นที่ ${nextRegionNumber(customStore.regions.value)}",
+            xPct = xPct, yPct = yPct, wPct = wPct, hPct = hPct,
+            gesture = Gesture.TAP.name,
+        )
+        customStore.addRegion(region)
+        _uiState.update { it.copy(drawMode = false) }
+        openRegionDialog(region.id)
+    }
+
+    fun updateRegionLabel(id: String, label: String) {
+        customStore.regions.value.firstOrNull { it.id == id }
+            ?.let { customStore.updateRegion(it.copy(label = label)) }
+    }
+
+    fun updateRegionGesture(id: String, gesture: String) {
+        customStore.regions.value.firstOrNull { it.id == id }
+            ?.let { customStore.updateRegion(it.copy(gesture = gesture)) }
+    }
+
+    /** Deletes the region (commands bound to it cascade in the store). */
+    fun removeRegion(id: String) {
+        customStore.removeRegion(id)
+        _uiState.update {
+            if (it.mappingRegionId == id) {
+                it.copy(mappingRegionId = null, mappingCaptured = null, mappingError = null)
+            } else it
+        }
+    }
+
+    // ---- phrases ----
+
+    /**
+     * Validates and stores [rawPhrase] as an alias for whichever mapping
+     * dialog is open (button target or drawn region). Rejections (too short,
+     * medically ambiguous, collisions — see [CustomCommands.validate])
+     * surface as [MonitorUiState.mappingError].
+     */
+    fun addCustomCommand(rawPhrase: String) {
+        val state = _uiState.value
+        val target = state.mappingTarget
+        val regionId = state.mappingRegionId
+        if (target == null && regionId == null) return
+        val ctx = aliasContext
+        if (ctx == null) {
+            // Registry not loaded yet (startup window) or failed: validating
+            // against an empty builtin map would silently skip the collision
+            // checks — fail closed and ask the user to retry instead.
+            _uiState.update { it.copy(mappingError = MSG_REGISTRY_LOADING) }
+            return
+        }
+        when (val v = CustomCommands.validate(
+            rawPhrase, target, ctx.particles, ctx.builtinByPhrase, customStore.commands.value,
+        )) {
+            is CustomCommands.Validation.Ok -> {
+                customStore.addCommand(
+                    CustomCommand(
+                        phrase = rawPhrase.trim(),
+                        normalized = ThaiText.normalizeInput(rawPhrase, ctx.particles),
+                        target = target,
+                        regionId = regionId,
+                    )
+                )
+                _uiState.update { it.copy(mappingCaptured = null, mappingError = null) }
+            }
+            is CustomCommands.Validation.Rejected ->
+                _uiState.update { it.copy(mappingError = v.message) }
+        }
+    }
+
+    fun removeCustomCommand(cmd: CustomCommand) {
+        customStore.removeCommand(cmd)
+    }
+
+    /**
+     * One past the highest N currently used by a default "พื้นที่ N" label —
+     * numbers freed BELOW the current maximum are never reused (a re-drawn
+     * area is a NEW area; reusing "พื้นที่ 1" for a different rectangle while
+     * higher numbers exist would mislead).
+     */
+    private fun nextRegionNumber(regions: List<SavedRegion>): Int {
+        val used = regions.mapNotNull {
+            Regex("""พื้นที่ (\d+)""").matchEntire(it.label)?.groupValues?.get(1)?.toIntOrNull()
+        }
+        return (used.maxOrNull() ?: 0) + 1
+    }
+
+    /**
+     * Mapping-sheet mic: records with the SAME recorder as the main PTT but
+     * the transcript only fills the phrase field — no dispatch, no TTS, no
+     * lastResult update.
+     */
+    fun onMappingPttPressed() {
+        val state = _uiState.value
+        // No-op while the main PTT path (or a previous capture) is in flight.
+        if (state.recording || state.sending || state.mappingRecording || state.mappingSending) return
+        try {
+            recorder.start()
+            _uiState.update { it.copy(mappingRecording = true, mappingError = null) }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to start mapping capture", e)
+            _uiState.update { it.copy(mappingRecording = false, mappingError = MSG_RECORD_FAILED) }
+        }
+    }
+
+    fun onMappingPttReleased() {
+        if (!_uiState.value.mappingRecording) return
+        val pcm = try {
+            recorder.stop()
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to stop mapping capture", e)
+            _uiState.update { it.copy(mappingRecording = false, mappingError = MSG_RECORD_FAILED) }
+            return
+        }
+        _uiState.update { it.copy(mappingRecording = false) }
+        if (pcm.isEmpty() || recorder.lastDurationMs < PttRecorder.MIN_DURATION_MS) {
+            // Same too-short guard as the main PTT path (spec section 3.1).
+            _uiState.update { it.copy(mappingError = MSG_TOO_SHORT) }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(mappingSending = true) }
+            try {
+                when (val outcome = engine.recognize(pcm, PttRecorder.SAMPLE_RATE)) {
+                    is EngineOutcome.Ok -> {
+                        val transcript = outcome.result.transcript.trim()
+                        if (transcript.isEmpty()) {
+                            _uiState.update { it.copy(mappingError = MSG_MAPPING_NO_SPEECH) }
+                        } else {
+                            _uiState.update {
+                                it.copy(mappingCaptured = transcript, mappingError = null)
+                            }
+                        }
+                    }
+                    is EngineOutcome.Error ->
+                        _uiState.update { it.copy(mappingError = outcome.message) }
+                }
+            } finally {
+                _uiState.update { it.copy(mappingSending = false) }
+            }
+        }
     }
 
     // ------------------------------------------------------- button effects ---
@@ -444,6 +868,7 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
     private companion object {
         const val TAG = "MonitorViewModel"
         const val GOLDEN_ASSET = "golden.wav"
+        const val REGISTRY_ASSET = "intents_compiled.json"
         const val HEALTH_POLL_INTERVAL_MS = 10_000L
         const val INFLATE_STEPS = 22
         const val INFLATE_STEP_MS = 90L
@@ -458,5 +883,9 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
         const val MSG_UNSUPPORTED = "คำสั่งนี้ยังไม่รองรับ"
         const val MSG_RECORD_FAILED = "อัดเสียงไม่สำเร็จ ลองใหม่"
         const val MSG_SEND_FAILED = "ส่งเสียงไม่สำเร็จ ลองอัดใหม่"
+        const val MSG_MAPPING_NO_SPEECH = "ไม่ได้ยินเสียง ลองใหม่"
+        const val MSG_GESTURE_BLOCKED = "ปิดกล่องโต้ตอบก่อน แล้วลองใหม่"
+        const val MSG_MAPPING_BLOCKED = "อยู่ในโหมดตั้งค่าคำสั่งเสียง — ยกเลิกการสั่งงานที่ค้างอยู่"
+        const val MSG_REGISTRY_LOADING = "ระบบกำลังโหลดข้อมูลคำสั่ง ลองใหม่อีกครั้ง"
     }
 }

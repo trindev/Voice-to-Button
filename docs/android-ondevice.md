@@ -26,8 +26,9 @@ scripts/fetch-ondevice-assets.sh          # default = โมเดล small (แ
 
 # 2) (ถ้าแก้ intents.yaml) คอมไพล์ registry ใหม่ลง assets
 #    ต้องมี python + deps ของ backend (pythainlp rapidfuzz pyyaml)
+#    (ตั้งแต่ v0.5.0 ไฟล์อยู่ที่ src/main/assets — ใช้ร่วมทั้ง 2 flavor ดู ADR-0006)
 PYTHONPATH=backend python scripts/compile_intents.py \
-  > android/app/src/onDevice/assets/intents_compiled.json
+  > android/app/src/main/assets/intents_compiled.json
 
 # 3) build APK
 cd android && ./gradlew assembleOnDeviceDebug
@@ -79,15 +80,18 @@ registry จริง (ดูตารางคำสั่งเต็มใน
 
 ```
 src/main/.../engine/VoiceEngine.kt        # interface ร่วม (recognize/status)
+src/main/.../ondevice/
+    ThaiText.kt          # normalize input + RapidFuzz ratio/partial_ratio
+    CompiledRegistry.kt  # โหลด intents_compiled.json
+                         #   (2 ไฟล์นี้ย้ายจาก onDevice → main ตั้งแต่ v0.5.0 —
+                         #    ทั้ง 2 flavor ใช้ตอนตั้งค่าคำสั่งเสียงในแอพ ดู ADR-0006)
+src/main/assets/intents_compiled.json       # registry คอมไพล์แล้ว (committed)
 src/cloud/.../engine/                      # CloudVoiceEngine (โพสต์ backend) + Factory
 src/onDevice/.../engine/                    # OnDeviceVoiceEngine + Factory
 src/onDevice/.../ondevice/
     SherpaStt.kt         # ห่อ sherpa-onnx OfflineRecognizer (whisper)
     OnDeviceMatcher.kt   # พอร์ต matcher.py (exact/guard/fuzzy)
-    ThaiText.kt          # normalize input + RapidFuzz ratio/partial_ratio
-    CompiledRegistry.kt  # โหลด intents_compiled.json
 src/onDevice/assets/whisper/*.onnx          # โมเดล (gitignored, ดึงด้วย fetch script)
-src/onDevice/assets/intents_compiled.json   # registry คอมไพล์แล้ว (committed)
 ```
 
 `MonitorViewModel` เรียกผ่าน `VoiceEngine` เท่านั้น → UI, dispatcher, confirm gate, ปุ่มนิ้ว

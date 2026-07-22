@@ -44,6 +44,10 @@ object MonitorColors {
     val PttIdle = Color(0xFF2F3B44)
     val PttRecording = Color(0xFFE53935)
     val TextDim = Color(0xFFB5B5B5)
+
+    // Custom command mapping mode: button highlights, drawn regions, and the
+    // "voice finger" feedback ring all share one bright accent.
+    val MappingAccent = Color(0xFF4FC3F7)
 }
 
 private val MonitorDarkColorScheme = darkColorScheme(

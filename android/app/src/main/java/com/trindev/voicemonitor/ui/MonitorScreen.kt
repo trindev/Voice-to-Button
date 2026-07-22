@@ -643,48 +643,59 @@ private fun ButtonColumn(
     onButtonPressed: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // In mapping mode every bindable button glows with the accent border — a tap
+    // then SELECTS the button for phrase binding instead of dispatching it.
+    val highlighted = uiState.mappingMode
     Column(modifier = modifier.padding(start = 2.dp, end = 2.dp)) {
         MonitorButton(
             label = "Start BP\nAdult",
             modifier = Modifier.weight(1f),
+            highlighted = highlighted,
             onClick = { onButtonPressed(TARGET_START_BP_ADULT) },
         )
         MonitorButton(
             label = "Start BP\nAdult Fat",
             modifier = Modifier.weight(1f),
+            highlighted = highlighted,
             onClick = { onButtonPressed(TARGET_START_BP_ADULT_FAT) },
         )
         MonitorButton(
             label = "Start BP\nTeen",
             modifier = Modifier.weight(1f),
+            highlighted = highlighted,
             onClick = { onButtonPressed(TARGET_START_BP_TEEN) },
         )
         MonitorButton(
             label = "Start BP\nInFant",
             modifier = Modifier.weight(1f),
+            highlighted = highlighted,
             onClick = { onButtonPressed(TARGET_START_BP_INFANT) },
         )
         MonitorButton(
             label = "Cuff Size",
             modifier = Modifier.weight(1f),
+            highlighted = highlighted,
             onClick = { onButtonPressed(TARGET_CUFF_SIZE) },
         )
         ToggleMonitorButton(
             name = "RR",
             on = uiState.rrOn,
             modifier = Modifier.weight(1f),
+            highlighted = highlighted,
             onClick = { onButtonPressed(TARGET_RR) },
         )
         ToggleMonitorButton(
             name = "EKG",
             on = uiState.ekgOn,
             modifier = Modifier.weight(1f),
+            highlighted = highlighted,
             onClick = { onButtonPressed(TARGET_EKG) },
         )
         ToggleMonitorButton(
             name = "O2S",
             on = uiState.o2sOn,
             modifier = Modifier.weight(1f),
+            highlighted = highlighted,
             onClick = { onButtonPressed(TARGET_O2S) },
         )
         // Dangerous action: the ViewModel routes this through the same confirm gate
@@ -694,6 +705,7 @@ private fun ButtonColumn(
             modifier = Modifier.weight(1f),
             background = MonitorColors.OffRed,
             fontWeight = FontWeight.Bold,
+            highlighted = highlighted,
             onClick = { onButtonPressed(TARGET_POWER_OFF) },
         )
     }
@@ -704,6 +716,7 @@ private fun ToggleMonitorButton(
     name: String,
     on: Boolean,
     modifier: Modifier = Modifier,
+    highlighted: Boolean = false,
     onClick: () -> Unit,
 ) {
     MonitorButton(
@@ -711,6 +724,7 @@ private fun ToggleMonitorButton(
         modifier = modifier,
         background = if (on) MonitorColors.ButtonGray else MonitorColors.ButtonGrayOff,
         textColor = if (on) MonitorColors.ButtonText else MonitorColors.ButtonTextDim,
+        highlighted = highlighted,
         onClick = onClick,
     )
 }
@@ -722,6 +736,7 @@ private fun MonitorButton(
     background: Color = MonitorColors.ButtonGray,
     textColor: Color = MonitorColors.ButtonText,
     fontWeight: FontWeight = FontWeight.SemiBold,
+    highlighted: Boolean = false,
     onClick: () -> Unit,
 ) {
     Box(
@@ -729,6 +744,14 @@ private fun MonitorButton(
             .fillMaxWidth()
             .padding(vertical = 1.dp)
             .background(background)
+            .then(
+                // Mapping mode: bright accent border marks the button as bindable.
+                if (highlighted) {
+                    Modifier.border(2.dp, MonitorColors.MappingAccent)
+                } else {
+                    Modifier
+                },
+            )
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
