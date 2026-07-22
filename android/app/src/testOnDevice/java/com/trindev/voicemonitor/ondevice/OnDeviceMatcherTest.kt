@@ -18,8 +18,8 @@ class OnDeviceMatcherTest {
     private val matcher: OnDeviceMatcher = run {
         // Gradle runs unit tests with the module dir as the working directory.
         val candidates = listOf(
-            "src/onDevice/assets/intents_compiled.json",
-            "app/src/onDevice/assets/intents_compiled.json",
+            "src/main/assets/intents_compiled.json",
+            "app/src/main/assets/intents_compiled.json",
         )
         val file = candidates.map(::File).firstOrNull { it.exists() }
             ?: error("compiled registry not found; run scripts/compile_intents.py")

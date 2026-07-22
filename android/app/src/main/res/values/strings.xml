@@ -8,4 +8,27 @@
     <string name="voice_hint_idle">กดค้างเพื่อพูด</string>
     <string name="voice_hint_recording">กำลังฟัง…</string>
     <string name="voice_hint_sending">กำลังส่ง…</string>
+
+    <!-- Custom command mapping mode (v0.5.0). Gesture names (แตะ / แตะสองครั้ง /
+         กดค้าง) intentionally live in commands/CustomCommands.kt (Gesture enum)
+         as the single source shared with the ViewModel's TTS read-back. -->
+    <string name="settings_open_command_mapping">ตั้งค่าคำสั่งเสียง</string>
+    <string name="mapping_banner_text">โหมดตั้งค่าคำสั่งเสียง — แตะปุ่ม หรือวาดพื้นที่ที่ต้องการ</string>
+    <string name="mapping_draw_new_region">วาดพื้นที่ใหม่</string>
+    <string name="mapping_done">เสร็จสิ้น</string>
+    <string name="mapping_draw_hint">ลากนิ้วเพื่อวาดพื้นที่</string>
+    <string name="mapping_cancel">ยกเลิก</string>
+    <string name="mapping_region_too_small">พื้นที่เล็กเกินไป ลากให้ใหญ่ขึ้น</string>
+    <string name="mapping_builtin_phrases_header">คำสั่งมาตรฐาน</string>
+    <string name="mapping_custom_phrases_header">คำสั่งของฉัน</string>
+    <string name="mapping_no_custom_phrases">ยังไม่มีคำสั่งที่เพิ่มเอง</string>
+    <string name="mapping_phrase_field_label">คำสั่งเสียงใหม่</string>
+    <string name="mapping_add">เพิ่ม</string>
+    <string name="mapping_close">ปิด</string>
+    <string name="mapping_confirm_caption">ปุ่มนี้ต้องยืนยันก่อนทำงานเสมอ</string>
+    <string name="mapping_region_dialog_title">ตั้งค่าพื้นที่</string>
+    <string name="mapping_region_name_label">ชื่อพื้นที่</string>
+    <string name="mapping_gesture_header">ท่าทางเมื่อสั่งด้วยเสียง</string>
+    <string name="mapping_delete_region">ลบพื้นที่</string>
+    <string name="mapping_remove_phrase">ลบคำสั่ง</string>
 </resources>

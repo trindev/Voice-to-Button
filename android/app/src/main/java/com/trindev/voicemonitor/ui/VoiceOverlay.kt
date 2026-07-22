@@ -205,8 +205,9 @@ private fun PttFab(
     }
 }
 
+/** Hand-drawn mic glyph, shared with the mapping dialogs' hold-to-talk button. */
 @Composable
-private fun MicGlyph(
+internal fun MicGlyph(
     modifier: Modifier = Modifier,
     tint: Color = Color.White,
 ) {

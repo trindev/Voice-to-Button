@@ -12,7 +12,7 @@ Usage (from repo root, with backend deps available — e.g. a venv that has
 pythainlp/rapidfuzz/pyyaml installed):
 
     PYTHONPATH=backend python scripts/compile_intents.py \
-        > android/app/src/onDevice/assets/intents_compiled.json
+        > android/app/src/main/assets/intents_compiled.json
 """
 from __future__ import annotations
 

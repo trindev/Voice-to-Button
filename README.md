@@ -100,8 +100,10 @@ scripts/mic-test.sh
 - [docs/system-design.html](docs/system-design.html) · [.md](docs/system-design.md) — **เอกสารออกแบบระบบ + คู่มือ (วิชาการ)**: การเชื่อมต่อกับ AI, ไดอะแกรม, safety, สองโหมด cloud/on-device
 - [docs/android-app-spec.md](docs/android-app-spec.md) — สเปคแอพ Android ฉบับเต็ม (UI, audio, network, dispatcher)
 - [docs/android-ondevice.md](docs/android-ondevice.md) — แอพเวอร์ชันออฟไลน์ (flavor `onDevice`, on-device single APK — ไม่ต้องมี backend)
+- [docs/command-config.md](docs/command-config.md) — วิธีตั้งค่าคำสั่งเสียงให้ตรงกับปุ่ม/พื้นที่ (ตั้งในแอพเอง หรือแก้ `intents.yaml` ระดับระบบ)
 - [docs/adr/0004-target-app-patient-monitor.md](docs/adr/0004-target-app-patient-monitor.md) — target app = Patient Monitor, ชุดคำสั่ง 9 intents, กติกา safety
 - [docs/adr/0005-on-device-single-apk.md](docs/adr/0005-on-device-single-apk.md) — ADR: on-device single-APK flavor (offline whisper + Kotlin matcher)
+- [docs/adr/0006-in-app-custom-command-mapping.md](docs/adr/0006-in-app-custom-command-mapping.md) — ADR: ตั้งค่าคำสั่งเสียงในแอพ (exact-match alias + วาดพื้นที่/gesture injection)
 - [docs/git-workflow.md](docs/git-workflow.md) — กติกา git: trunk-based + PR, Conventional Commits, squash merge
 - [docs/android-ui-ref/](docs/android-ui-ref/) — ภาพอ้างอิง UI จากอุปกรณ์จริง (หน้าจอ Patient Monitor)
 - [docs/user-manual.html](docs/user-manual.html) — คู่มือผู้ใช้ (ไทย, มี screenshot + หมวด config)
